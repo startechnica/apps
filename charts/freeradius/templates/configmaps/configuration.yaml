@@ -89,12 +89,10 @@ data:
 
     proxy_requests  = yes
     $INCLUDE proxy.conf
-    {{- $cdiHomeServer := and .Values.createDefaultInstance.homeServer (include "freeradius.isStatefulSet" .) }}
-    {{- $cdiHomeServerPool := and .Values.createDefaultInstance.homeServerPool (include "freeradius.isStatefulSet" .) }}
-    {{- if or .Values.homeServers .Values.tls.enabled $cdiHomeServer }}
+    {{- if include "freeradius.homeServers.enabled" . }}
     $INCLUDE /opt/startechnica/freeradius/home-servers.conf
     {{- end }}
-    {{- if or .Values.homeServerPools .Values.tls.enabled $cdiHomeServerPool }}
+    {{- if include "freeradius.homeServerPools.enabled" . }}
     $INCLUDE /opt/startechnica/freeradius/home-server-pools.conf
     {{- end }}
     $INCLUDE /opt/startechnica/freeradius/realms.conf

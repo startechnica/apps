@@ -1,5 +1,47 @@
 # Changelog
 
+## 1.4.0 (2026-12-13)
+
+### Added
+
+- `tls.certificate.*` sets the RADSEC server certificate: `dnsNames` (the
+  names NASes connect to and check; the first is the common name),
+  `duration`, `renewBefore`, `usages` and
+  `privateKey.{algorithm,size,rotationPolicy}`. The key was fixed at ECDSA
+  P-256; set `algorithm: RSA` for a NAS that only takes RSA. Until now
+  `gateway.hostnames` was the only way to name the certificate, even with
+  the Gateway off. It still adds its names, so existing releases render
+  the same certificate. The self-signed fallback (no cert-manager) takes
+  `dnsNames` too.
+- `sites.radsec.loopback.enabled` (default `true`). Set `false` to leave out
+  the RADSEC self-proxy: `client 127.0.0.1` in `clients radsec { }`,
+  `home_server radsec`, `home_server_pool radsec`, `realm radsec`, and the
+  `clients-radsec-secret` credential with its
+  `FREERADIUS_CLIENTS_RADSEC_SECRET` variable. A Secret supplied through
+  `auth.existingSecret` then no longer needs that key. The render fails if
+  `sites.radsec.clients` is empty as well, since the listener would accept
+  no client.
+- `sites.radsec.tls.ca_path`, a directory of hashed CA certificates to
+  trust besides `ca_file` (below).
+
+### Changed
+
+- The RADSEC listener and the loopback `home_server radsec` no longer set
+  `ca_path = ${cadir}`. That made every hashed CA in the image's
+  `/etc/freeradius/certs` a trusted issuer of NAS client certificates, on
+  top of the CA in the RADSEC Secret. The stock 3.2.11 image has no hashed
+  names there, so trust is unchanged, but the directory holds the upstream
+  test CA with its private key. Set `sites.radsec.tls.ca_path: ${cadir}` to
+  restore the old behaviour.
+
+### Fixed
+
+- With `kind: StatefulSet`, `createDefaultInstance.homeServer` or
+  `homeServerPool` made `radiusd.conf` include `home-servers.conf` or
+  `home-server-pools.conf`, but the files were mounted only with RADSEC or
+  `homeServers` / `homeServerPools` set, so FreeRADIUS could not start. The
+  ConfigMaps, mounts, checksums and includes now share one condition.
+
 ## 1.3.0 (2026-12-13) — appVersion 3.2.11 (from 3.2.8)
 
 ### Added

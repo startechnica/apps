@@ -66,7 +66,7 @@ Usage: {{ include "freeradius.secretEnvVars" . | trimPrefix "\n" | nindent 12 }}
       key: {{ include "st-common.secrets.key" (dict "existingSecret" .Values.auth.existingSecret "key" "sites-radsec-privkey-password") }}
     {{- end }}
 {{- end }}
-{{- if .Values.tls.enabled }}
+{{- if include "freeradius.radsec.loopback" . }}
 - name: FREERADIUS_CLIENTS_RADSEC_SECRET
   valueFrom:
     secretKeyRef:

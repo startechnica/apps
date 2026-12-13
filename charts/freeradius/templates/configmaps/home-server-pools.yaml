@@ -4,7 +4,7 @@ SPDX-License-Identifier: APACHE-2.0
 */}}
 
 {{- $cdiHomeServerPool := and .Values.createDefaultInstance.homeServerPool (include "freeradius.isStatefulSet" .) -}}
-{{- if or .Values.homeServerPools .Values.tls.enabled $cdiHomeServerPool }}
+{{- if include "freeradius.homeServerPools.enabled" . }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -20,7 +20,7 @@ data:
     {{- /* `home_server_pool radsec` is chart-managed so wrapping charts
            that override .Values.homeServerPools don't accidentally drop
            it. A user-supplied `name: radsec` entry in .Values.homeServerPools
-           wins. Gated on tls.enabled to match `home_server radsec`. */}}
+           wins. Gated like `home_server radsec` (freeradius.radsec.loopback). */}}
     {{- $hasRadsec := false }}
     {{- range .Values.homeServerPools }}
     {{- if eq .name "radsec" }}
@@ -28,7 +28,7 @@ data:
     {{- end }}
     {{- end }}
 
-    {{- if and .Values.tls.enabled (not $hasRadsec) }}
+    {{- if and (include "freeradius.radsec.loopback" .) (not $hasRadsec) }}
     home_server_pool radsec {
         type = fail-over
         home_server = radsec

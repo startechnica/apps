@@ -35,6 +35,26 @@ true
 {{- end -}}
 
 {{/*
+Returns "true" when `home-servers.conf` has content: `homeServers`, the
+RADSEC loopback `home_server radsec`, or the per-replica home servers of
+`createDefaultInstance.homeServer` (StatefulSet only). The ConfigMap, its
+mount, its checksum and the `$INCLUDE` in `radiusd.conf` all use this one
+gate, so a file is never included without being mounted.
+*/}}
+{{- define "freeradius.homeServers.enabled" -}}
+{{- if or .Values.homeServers (include "freeradius.radsec.loopback" .) (and .Values.createDefaultInstance.homeServer (include "freeradius.isStatefulSet" .)) -}}true{{- end -}}
+{{- end -}}
+
+{{/*
+Returns "true" when `home-server-pools.conf` has content: as
+`freeradius.homeServers.enabled`, for `homeServerPools`, `home_server_pool
+radsec` and `createDefaultInstance.homeServerPool`.
+*/}}
+{{- define "freeradius.homeServerPools.enabled" -}}
+{{- if or .Values.homeServerPools (include "freeradius.radsec.loopback" .) (and .Values.createDefaultInstance.homeServerPool (include "freeradius.isStatefulSet" .)) -}}true{{- end -}}
+{{- end -}}
+
+{{/*
 Whether `.Values.kind` resolves to DaemonSet (case-insensitive, defaults to
 Deployment when unset). Returns the literal string "true" — truthy in
 template `if` — when DaemonSet, and the empty string (falsy) otherwise.

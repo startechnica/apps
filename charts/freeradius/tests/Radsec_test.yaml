@@ -1,0 +1,245 @@
+suite: RADSEC certificate, loopback and CA trust
+release:
+  name: my-radius
+  namespace: radius
+capabilities:
+  apiVersions:
+    - cert-manager.io/v1/Certificate
+    - cert-manager.io/v1/Issuer
+set:
+  tls.enabled: true
+tests:
+  - it: issues the RADSEC certificate as before by default
+    templates:
+      - templates/certificates/radsec.yaml
+    asserts:
+      - equal:
+          path: metadata.name
+          value: my-radius-freeradius-radsec
+      - equal:
+          path: spec.privateKey
+          value:
+            algorithm: ECDSA
+            rotationPolicy: Always
+            size: 256
+      - equal:
+          path: spec.dnsNames
+          value:
+            - my-radius-freeradius.radius.svc.cluster.local
+            - my-radius-freeradius.radius.svc
+            - my-radius-freeradius.radius
+            - my-radius-freeradius
+      - notExists:
+          path: spec.commonName
+      - notExists:
+          path: spec.duration
+      - notExists:
+          path: spec.usages
+
+  - it: sets the RADSEC certificate from tls.certificate
+    templates:
+      - templates/certificates/radsec.yaml
+    set:
+      tls.certificate:
+        dnsNames: [radius.example.com]
+        duration: 2160h
+        renewBefore: 720h
+        usages: [digital signature, key encipherment, server auth, client auth]
+        privateKey:
+          algorithm: RSA
+          rotationPolicy: Never
+    asserts:
+      - equal:
+          path: spec.commonName
+          value: radius.example.com
+      - contains:
+          path: spec.dnsNames
+          content: radius.example.com
+      - contains:
+          path: spec.dnsNames
+          content: my-radius-freeradius.radius.svc
+      - equal:
+          path: spec.duration
+          value: 2160h
+      - equal:
+          path: spec.renewBefore
+          value: 720h
+      - equal:
+          path: spec.usages
+          value: [digital signature, key encipherment, server auth, client auth]
+      - equal:
+          path: spec.privateKey
+          value:
+            algorithm: RSA
+            rotationPolicy: Never
+            size: 2048
+
+  - it: still adds gateway.hostnames, once each
+    templates:
+      - templates/certificates/radsec.yaml
+    set:
+      tls.certificate.dnsNames: [radius.example.com]
+      gateway.hostnames: [radius.example.com, radsec.example.com]
+    asserts:
+      - equal:
+          path: spec.dnsNames
+          value:
+            - my-radius-freeradius.radius.svc.cluster.local
+            - my-radius-freeradius.radius.svc
+            - my-radius-freeradius.radius
+            - my-radius-freeradius
+            - radius.example.com
+            - radsec.example.com
+
+  - it: rejects an unknown RADSEC key algorithm
+    templates:
+      - templates/ServiceAccount.yaml
+    set:
+      tls.certificate.privateKey.algorithm: DSA
+    asserts:
+      - failedTemplate: {}
+
+  - it: renders the loopback by default
+    templates:
+      - templates/sites/radsec.yaml
+      - templates/configmaps/home-servers.yaml
+      - templates/configmaps/home-server-pools.yaml
+      - templates/configmaps/realms.yaml
+      - templates/secrets/credentials.yaml
+    asserts:
+      - matchRegex:
+          path: data.radsec
+          pattern: 'client 127\.0\.0\.1 \{'
+        template: templates/sites/radsec.yaml
+      - matchRegex:
+          path: data["home-servers.conf"]
+          pattern: 'home_server radsec \{'
+        template: templates/configmaps/home-servers.yaml
+      - matchRegex:
+          path: data["home-server-pools.conf"]
+          pattern: 'home_server_pool radsec \{'
+        template: templates/configmaps/home-server-pools.yaml
+      - matchRegex:
+          path: data["realms.conf"]
+          pattern: 'realm radsec \{'
+        template: templates/configmaps/realms.yaml
+      - exists:
+          path: data["clients-radsec-secret"]
+        template: templates/secrets/credentials.yaml
+
+  - it: drops the loopback and its secret when switched off
+    templates:
+      - templates/sites/radsec.yaml
+      - templates/configmaps/home-servers.yaml
+      - templates/configmaps/home-server-pools.yaml
+      - templates/configmaps/realms.yaml
+      - templates/configmaps/configuration.yaml
+      - templates/secrets/credentials.yaml
+    set:
+      sites.radsec.loopback.enabled: false
+      sites.radsec.clients:
+        - name: nas
+          ipaddr: 192.0.2.10/32
+    asserts:
+      - notMatchRegex:
+          path: data.radsec
+          pattern: '127\.0\.0\.1'
+        template: templates/sites/radsec.yaml
+      - matchRegex:
+          path: data.radsec
+          pattern: 'client nas \{'
+        template: templates/sites/radsec.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/configmaps/home-servers.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/configmaps/home-server-pools.yaml
+      - notMatchRegex:
+          path: data["realms.conf"]
+          pattern: 'realm radsec'
+        template: templates/configmaps/realms.yaml
+      - notMatchRegex:
+          path: data["radiusd.conf"]
+          pattern: 'home-server'
+        template: templates/configmaps/configuration.yaml
+      - notExists:
+          path: data["clients-radsec-secret"]
+        template: templates/secrets/credentials.yaml
+
+  - it: drops the loopback env var and mounts when switched off
+    templates:
+      - templates/Application.yaml
+    set:
+      sites.radsec.loopback.enabled: false
+      sites.radsec.clients:
+        - name: nas
+          ipaddr: 192.0.2.10/32
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].env[?(@.name == "FREERADIUS_CLIENTS_RADSEC_SECRET")]
+      - notExists:
+          path: spec.template.spec.volumes[?(@.name == "freeradius-home-servers")]
+
+  - it: rejects the loopback switched off with no RADSEC client
+    templates:
+      - templates/NOTES.txt
+    set:
+      sites.radsec.loopback.enabled: false
+    asserts:
+      - failedTemplate:
+          errorPattern: 'RADSEC listener would accept no client'
+
+  - it: trusts only ca_file by default
+    templates:
+      - templates/sites/radsec.yaml
+      - templates/configmaps/home-servers.yaml
+    asserts:
+      - notMatchRegex:
+          path: data.radsec
+          pattern: '(?m)^\s*ca_path'
+        template: templates/sites/radsec.yaml
+      - notMatchRegex:
+          path: data["home-servers.conf"]
+          pattern: '(?m)^\s*ca_path'
+        template: templates/configmaps/home-servers.yaml
+
+  - it: renders sites.radsec.tls.ca_path when set
+    templates:
+      - templates/sites/radsec.yaml
+      - templates/configmaps/home-servers.yaml
+    set:
+      sites.radsec.tls.ca_path: ${cadir}
+    asserts:
+      - matchRegex:
+          path: data.radsec
+          pattern: 'ca_path = \$\{cadir\}\n\s+ca_path_reload_interval = 3600'
+        template: templates/sites/radsec.yaml
+      - matchRegex:
+          path: data["home-servers.conf"]
+          pattern: 'ca_path = \$\{cadir\}'
+        template: templates/configmaps/home-servers.yaml
+
+  - it: mounts the createDefaultInstance home servers it includes
+    templates:
+      - templates/Application.yaml
+    set:
+      tls.enabled: false
+      kind: StatefulSet
+      createDefaultInstance.homeServer: true
+      createDefaultInstance.homeServerPool: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: freeradius-home-servers
+            mountPath: /opt/startechnica/freeradius/home-servers.conf
+            subPath: home-servers.conf
+            readOnly: true
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: freeradius-home-server-pools
+            mountPath: /opt/startechnica/freeradius/home-server-pools.conf
+            subPath: home-server-pools.conf
+            readOnly: true

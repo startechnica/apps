@@ -4,7 +4,7 @@ SPDX-License-Identifier: APACHE-2.0
 */}}
 
 {{- $cdiHomeServer := and .Values.createDefaultInstance.homeServer (include "freeradius.isStatefulSet" .) -}}
-{{- if or .Values.homeServers .Values.tls.enabled $cdiHomeServer }}
+{{- if include "freeradius.homeServers.enabled" . }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -21,13 +21,13 @@ data:
            override .Values.homeServers don't accidentally drop it. A
            user-supplied `name: radsec` entry in .Values.homeServers wins
            (the static block below is skipped to avoid a Duplicate
-           home_server error). Gated on tls.enabled since the radsec
-           loopback only exists when the RADSEC virtual server is up. */}}
+           home_server error). Gated on freeradius.radsec.loopback: tls.enabled
+           and sites.radsec.loopback.enabled. */}}
     {{- $hasRadsec := false }}
     {{- range .Values.homeServers }}
     {{- if eq .name "radsec" }}{{- $hasRadsec = true }}{{- end }}
     {{- end }}
-    {{- if and .Values.tls.enabled (not $hasRadsec) }}
+    {{- if and (include "freeradius.radsec.loopback" .) (not $hasRadsec) }}
     home_server radsec {
         ipaddr = 127.0.0.1
         port = {{ .Values.containerPorts.radsec }}
@@ -59,7 +59,9 @@ data:
             # include_length = yes
 
             # check_crl = yes
-            ca_path = ${cadir}
+            {{- with .Values.sites.radsec.tls.ca_path }}
+            ca_path = {{ . }}
+            {{- end }}
 
             # check_cert_issuer = "/C=GB/ST=Berkshire/L=Newbury/O=My Company Ltd"
             # check_cert_cn = %{User-Name}

@@ -63,8 +63,13 @@ data:
             # include_length = yes
 
             # check_crl = yes
-            ca_path = ${cadir}
+            {{- /* Off by default: a ca_path makes every hashed CA in that
+                   directory a trusted issuer of client certificates, on
+                   top of ca_file. */}}
+            {{- with .Values.sites.radsec.tls.ca_path }}
+            ca_path = {{ . }}
             ca_path_reload_interval = 3600
+            {{- end }}
 
             # check_cert_issuer = "/C=GB/ST=Berkshire/L=Newbury/O=My Company Ltd"
             # check_cert_cn = %{User-Name}
@@ -96,12 +101,14 @@ data:
     }
 
     clients radsec {
+        {{- if include "freeradius.radsec.loopback" . }}
         client 127.0.0.1 {
             ipaddr = 127.0.0.1
             proto = tls
 
             secret = $ENV{FREERADIUS_CLIENTS_RADSEC_SECRET}
         }
+        {{- end }}
 
         {{- /* Same v4+v6 single-block bug as `clients.conf` — emit two sibling
                blocks when both `ipaddr` (v4) and `ipv6addr` are set

@@ -9,6 +9,8 @@ SPDX-License-Identifier: APACHE-2.0
 {{- $clusterDomain := .Values.clusterDomain }}
 {{- $fullname := include "st-common.names.fullname" . }}
 {{- $svcDnsNames := list (printf "%s.%s.svc.%s" $fullname $releaseNamespace $clusterDomain) (printf "%s.%s.svc" $fullname $releaseNamespace) (printf "%s.%s" $fullname $releaseNamespace) $fullname }}
+{{- $cert := default dict .Values.tls.certificate }}
+{{- $names := include "freeradius.tls.certificate.dnsNames" . | fromYamlArray }}
 apiVersion: {{ $apiVersion }}
 kind: Certificate
 metadata:
@@ -20,22 +22,30 @@ metadata:
   {{- end }}
 spec:
   secretName: {{ include "freeradius.tls.secretName" . }}
+  {{- if $cert.dnsNames }}
+  {{- /* The name NASes check: the first of tls.certificate.dnsNames. */}}
+  commonName: {{ first $cert.dnsNames | quote }}
+  {{- end }}
+  {{- with $cert.duration }}
+  duration: {{ . | quote }}
+  {{- end }}
+  {{- with $cert.renewBefore }}
+  renewBefore: {{ . | quote }}
+  {{- end }}
+  {{- with $cert.usages }}
+  usages: {{- toYaml . | nindent 4 }}
+  {{- end }}
   issuerRef:
     {{- include "freeradius.tls.certManager.issuerRef" . | nindent 4 }}
   privateKey:
-    algorithm: ECDSA
-    rotationPolicy: Always
-    size: 256
+    {{- include "freeradius.tls.certManager.privateKey" $cert.privateKey | nindent 4 }}
   subject:
     organizations:
       - {{ .Release.Name | quote }}
     organizationalUnits:
       - {{ printf "%s-radsec" $fullname }}
   dnsNames:
-    {{- range $svcDnsNames }}
-    - {{ . | quote }}
-    {{- end }}
-    {{- range .Values.gateway.hostnames }}
+    {{- range (concat $svcDnsNames $names | uniq) }}
     - {{ . | quote }}
     {{- end }}
 {{- end }}

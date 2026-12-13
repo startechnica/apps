@@ -10,12 +10,6 @@ SPDX-License-Identifier: APACHE-2.0
 {{- $fullname := include "st-common.names.fullname" . }}
 {{- $eapAltNames := list (printf "*.%s.%s.svc.%s" $fullname $releaseNamespace $clusterDomain) (printf "%s.%s.svc" $fullname $releaseNamespace) (printf "%s.%s" $fullname $releaseNamespace) $fullname }}
 {{- $cert := .Values.modules.eap.tlsConfig.certificate }}
-{{- $key := default dict $cert.privateKey }}
-{{- $algorithm := default "ECDSA" $key.algorithm }}
-{{- $size := $key.size }}
-{{- if and (not $size) (ne $algorithm "Ed25519") }}
-{{- $size = ternary 2048 256 (eq $algorithm "RSA") }}
-{{- end }}
 apiVersion: {{ $apiVersion }}
 kind: Certificate
 metadata:
@@ -43,11 +37,7 @@ spec:
   issuerRef:
     {{- include "freeradius.tls.certManager.issuerRef" . | nindent 4 }}
   privateKey:
-    algorithm: {{ $algorithm }}
-    rotationPolicy: {{ default "Always" $key.rotationPolicy }}
-    {{- if $size }}
-    size: {{ $size }}
-    {{- end }}
+    {{- include "freeradius.tls.certManager.privateKey" $cert.privateKey | nindent 4 }}
   subject:
     organizations:
       - {{ .Release.Name | quote }}
