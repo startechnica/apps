@@ -5,7 +5,7 @@ release:
 templates:
   - templates/Service.yaml
 tests:
-  - it: publishes only auth, acct, status by default (coa+radsec off)
+  - it: publishes only auth and acct by default (coa+radsec off, status never)
     asserts:
       - isKind:
           of: Service
@@ -28,14 +28,11 @@ tests:
             protocol: UDP
             targetPort: 1813
             nodePort: null
-      - contains:
+      - notContains:
           path: spec.ports
           content:
             name: udp-status
-            port: 18121
-            protocol: UDP
-            targetPort: 18121
-            nodePort: null
+          any: true
       - notContains:
           path: spec.ports
           content:
@@ -48,7 +45,7 @@ tests:
           any: true
       - lengthEqual:
           path: spec.ports
-          count: 3
+          count: 2
 
   - it: adds udp-coa when sites.coa is enabled
     set:
@@ -76,9 +73,10 @@ tests:
             targetPort: 2083
             nodePort: null
 
-  - it: drops udp-status when sites.status is disabled
+  - it: never publishes udp-status, even as a LoadBalancer with metrics on
     set:
-      sites.status.enabled: false
+      service.type: LoadBalancer
+      metrics.enabled: true
     asserts:
       - notContains:
           path: spec.ports

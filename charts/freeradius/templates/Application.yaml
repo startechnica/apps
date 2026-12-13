@@ -119,6 +119,9 @@ spec:
         {{- if and (not .Values.modules.cache.existingConfigMap) (or .Values.modules.cache.enabled .Values.sites.tlsCache.enabled .Values.modules.cache.instances) }}
         checksum/configmap-mods-cache: {{ include (print $.Template.BasePath "/modules/cache.yaml") . | sha256sum }}
         {{- end }}
+        {{- if and .Values.modules.eap.enabled .Values.modules.eap.instances }}
+        checksum/configmap-mods-eap-instances: {{ include (print $.Template.BasePath "/modules/eap-instances.yaml") . | sha256sum }}
+        {{- end }}
         {{- if .Values.modsConfig }}
         checksum/configmap-mods-config: {{ include (print $.Template.BasePath "/configmaps/mods-config.yaml") . | sha256sum }}
         {{- end }}
@@ -517,6 +520,20 @@ spec:
               mountPath: /etc/freeradius/mods-enabled/cache
               subPath: cache
             {{- end }}
+            {{- if .Values.modules.eap.enabled }}
+            {{- range $name, $cfg := .Values.modules.eap.instances }}
+            - name: freeradius-mods-eap-instances
+              mountPath: /etc/freeradius/mods-enabled/{{ $name }}
+              subPath: {{ $name }}
+              readOnly: true
+            {{- end }}
+            {{- end }}
+            {{- range .Values.disabledModules }}
+            - name: freeradius-mods-disabled
+              mountPath: /etc/freeradius/mods-enabled/{{ . }}
+              subPath: {{ . }}
+              readOnly: true
+            {{- end }}
             {{- /* All virtual servers (chart sites + extraSites) staged by the
                    prepare-sites init container into a 0711 emptyDir, mounted as
                    the whole sites-enabled directory. */}}
@@ -697,6 +714,16 @@ spec:
         - name: {{ .name }}
           configMap:
             name: {{ tpl .existingConfigMap $ }}
+        {{- end }}
+        {{- if and .Values.modules.eap.enabled .Values.modules.eap.instances }}
+        - name: freeradius-mods-eap-instances
+          configMap:
+            name: {{ printf "%s-mods-eap-instances" (include "st-common.names.fullname" .) }}
+        {{- end }}
+        {{- if .Values.disabledModules }}
+        - name: freeradius-mods-disabled
+          configMap:
+            name: {{ printf "%s-mods-disabled" (include "st-common.names.fullname" .) }}
         {{- end }}
         {{- range $subdir, $files := .Values.modsConfig }}
         {{- if $files }}

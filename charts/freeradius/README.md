@@ -3,9 +3,9 @@
 # Helm chart for FreeRADIUS
 
 [![Artifact Hub](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/startechnica)](https://artifacthub.io/packages/search?repo=startechnica)
-![Version](https://img.shields.io/badge/Version-1.0.0-informational?style=flat-square)
+![Version](https://img.shields.io/badge/Version-1.3.0-informational?style=flat-square)
 ![Type](https://img.shields.io/badge/Type-application-informational?style=flat-square)
-![AppVersion](https://img.shields.io/badge/AppVersion-3.2.8-informational?style=flat-square)
+![AppVersion](https://img.shields.io/badge/AppVersion-3.2.11-informational?style=flat-square)
 
 FreeRADIUS is a modular, high performance free RADIUS suite developed and distributed under the GNU General Public License, version 2, and is free for download and use.
 
@@ -202,6 +202,35 @@ adds the `%{redis:...}` xlat); the cache reuses the connection settings under
 To point the cache at an **external** Redis instead, leave `redis.enabled: false`
 and set the connection under `modules.redis` (e.g. `modules.redis.server`).
 
+### Extra EAP modules and switching off stock modules
+
+An inner-tunnel site that runs PEAP's inner EAP-MSCHAPv2 needs a second EAP
+module of its own. `modules.eap.instances` renders one per entry, mounted at
+`mods-enabled/<name>`, and the site calls it by that name:
+
+```yaml
+modules:
+  eap:
+    default_eap_type: peap
+    methods: [ttls, peap]
+    instances:
+      inner-eap:
+        default_eap_type: mschapv2
+        methods: [mschapv2]
+```
+
+The image loads every module in its `mods-enabled/`. `modules.<name>.enabled:
+false` only stops the chart mounting its own file, so the stock module still
+loads. To stop a module loading at all, list it in `disabledModules`; the chart
+mounts an empty file over it:
+
+```yaml
+disabledModules:
+  - echo
+```
+
+A site that still calls a switched-off module stops FreeRADIUS from starting.
+
 ### Adding users (`files` backend)
 
 For small/static user sets — dev, test, lab — declare users directly in
@@ -264,7 +293,7 @@ Each backend is configured as a named instance under
 (`oidc_authorize` / `oidc_<name>_authorize`) per entry. The Python wrapper is
 generated at chart-render time from the per-instance config — no custom image
 needed; `rlm_python3` is already bundled in
-`freeradius/freeradius-server:3.2.8`.
+`freeradius/freeradius-server:3.2.11`.
 
 ```yaml
 modules:
@@ -1375,7 +1404,7 @@ not values.
 | ----------------------------------------------| -------------------------------------------------------------------------------------------------------------------------| -------------------------------|
 | `image.registry`                              | FreeRADIUS image registry                                                                                                | `docker.io`                    |
 | `image.repository`                            | FreeRADIUS image repository                                                                                              | `freeradius/freeradius-server` |
-| `image.tag`                                   | FreeRADIUS image tag (immutable tags are recommended)                                                                    | `3.2.3`                        |
+| `image.tag`                                   | FreeRADIUS image tag (immutable tags are recommended)                                                                    | `3.2.11`                       |
 | `image.pullPolicy`                            | FreeRADIUS image pull policy                                                                                             | `IfNotPresent`                 |
 | `image.pullSecrets`                           | Specify docker-registry secret names as an array                                                                         | `[]`                           |
 | `image.debug`                                 | Toggle the container args between `-f` (normal foreground) and `-fxx` (verbose debug). Independent of `logging.destination`. | `false`                        |
@@ -1387,7 +1416,10 @@ not values.
 | `logging.auth`                                | Log every Access-Accept / Access-Reject result.                                                                          | `false`                        |
 | `logging.auth_badpass`                        | Log the offered password on rejected authentication. Requires `logging.auth: true`. Footgun — secrets in logs.            | `false`                        |
 | `logging.auth_goodpass`                       | Log the offered password on successful authentication. Requires `logging.auth: true`. Footgun — secrets in logs.          | `false`                        |
+| `logging.suppress_secrets`                    | Replace secrets (passwords, MS-CHAP values, keys) in debug output and logs with `<<< secret >>>`.                        | `true`                         |
 | `logging.msg_denied`                          | Reply message returned when the user exceeds the Simultaneous-Use limit (rendered as a quoted string).                   | `"You are already logged in - access denied"` |
+| `security.requireMessageAuthenticator`        | `require_message_authenticator` in radiusd.conf: `auto`, `yes` or `no`. Set it explicitly for a client open to the internet.  | `auto`                         |
+| `security.limitProxyState`                    | `limit_proxy_state` in radiusd.conf: `auto`, `yes` or `no`.                                                              | `auto`                         |
 | `hostAliases`                                 | Deployment pod host aliases                                                                                              | `[]`                           |
 | `command`                                     | Override default container command (useful when using custom images)                                                     | `[]`                           |
 | `args`                                        | Override default container args (useful when using custom images)                                                        | `[]`                           |
@@ -1400,12 +1432,11 @@ not values.
 | `service.ports.acct`                          | FreeRADIUS Accounting service port                                                                                       | `1813`                         |
 | `service.ports.coa`                           | FreeRADIUS CoA service port                                                                                              | `3799`                         |
 | `service.ports.radsec`                        | FreeRADIUS RadSec service port                                                                                           | `2083`                         |
-| `service.ports.status`                        | FreeRADIUS Status service port                                                                                           | `18121`                        |
+| `service.ports.status`                        | FreeRADIUS Status port, published only on the ClusterIP `<fullname>-status` Service for the metrics exporter             | `18121`                        |
 | `service.nodePorts.auth`                      | Specify the nodePort value for the LoadBalancer and NodePort for Authentication service types.                           | `""`                           |
 | `service.nodePorts.acct`                      | Specify the nodePort value for the LoadBalancer and NodePort for Accounting service types.                               | `""`                           |
 | `service.nodePorts.coa`                       | Specify the nodePort value for the LoadBalancer and NodePort for CoA service types.                                      | `""`                           |
 | `service.nodePorts.radsec`                    | Specify the nodePort value for the LoadBalancer and NodePort for RadSec service types.                                   | `""`                           |
-| `service.nodePorts.status`                    | Specify the nodePort value for the LoadBalancer and NodePort for Status service types.                                   | `""`                           |
 | `service.extraPorts`                          | Extra ports to expose (normally used with the `sidecar` value)                                                           | `[]`                           |
 | `service.externalIPs`                         | External IP list to use with ClusterIP service type                                                                      | `[]`                           |
 | `service.loadBalancerIP`                      | `loadBalancerIP` if service type is `LoadBalancer`                                                                       | `""`                           |
@@ -1476,6 +1507,7 @@ not values.
 | `sidecars`                                    | Add additional sidecar containers (this value is evaluated as a template)                                                | `[]`                           |
 | `extraVolumes`                                | Extra volumes                                                                                                            | `[]`                           |
 | `extraVolumeMounts`                           | Mount extra volume(s)                                                                                                    | `[]`                           |
+| `disabledModules`                             | Module files in the image's `mods-enabled/` to switch off (an empty file is mounted over each). Unlike `modules.<name>.enabled: false`, which leaves the image's stock module loaded. | `[]`                           |
 | `resources.limits`                            | The resources limits for the container                                                                                   | `{}`                           |
 | `resources.requests`                          | The requested resources for the container                                                                                | `{}`                           |
 | `livenessProbe.enabled`                       | Turn on and off liveness probe                                                                                           | `true`                         |
@@ -1558,6 +1590,14 @@ not values.
 | `modules.sql.tls.certCAFilename`       |                                                     | `""`              |
 | `modules.sql.tls.existingTlsSecret`    |                                                     | `""`              |
 | `modules.sql.group_attribute`          | Group attribute specific to this instance of rlm_sql (maps 1:1 to FreeRADIUS `group_attribute`) | `SQL-Group` |
+| `modules.eap.instances` | Extra EAP modules for inner methods (`eap <name> { }` at `mods-enabled/<name>`), such as PEAP's inner EAP-MSCHAPv2 | `{}` |
+| `modules.eap.tlsConfig.certificate.dnsNames` | Names of the EAP server certificate the chart issues through cert-manager; the first is the common name. Empty uses in-cluster names | `[]` |
+| `modules.eap.tlsConfig.certificate.duration` | Validity of that certificate (cert-manager's default when empty) | `""` |
+| `modules.eap.tlsConfig.certificate.renewBefore` | Renew it this far before expiry (cert-manager's default when empty) | `""` |
+| `modules.eap.tlsConfig.certificate.usages` | Key usages; Windows supplicants need `server auth` | `[digital signature, key encipherment, server auth]` |
+| `modules.eap.tlsConfig.certificate.privateKey.algorithm` | `ECDSA`, `RSA` or `Ed25519` | `ECDSA` |
+| `modules.eap.tlsConfig.certificate.privateKey.size` | Key size; empty is 256 for ECDSA and 2048 for RSA | `""` |
+| `modules.eap.tlsConfig.certificate.privateKey.rotationPolicy` | `Always` (new key on renewal) or `Never` | `Always` |
 | `modules.sql.read_clients`             | Read RADIUS clients from the `nas` table on startup (maps 1:1 to FreeRADIUS `read_clients`) | `true` |
 
 

@@ -1,0 +1,130 @@
+suite: cert-manager CA bootstrap and EAP server certificate
+release:
+  name: my-radius
+  namespace: radius
+capabilities:
+  apiVersions:
+    - cert-manager.io/v1/Certificate
+    - cert-manager.io/v1/Issuer
+tests:
+  - it: issues the EAP certificate from the chart's own CA by default
+    templates:
+      - templates/certificates/eap-tls.yaml
+    asserts:
+      - equal:
+          path: metadata.name
+          value: my-radius-freeradius-eap
+      - equal:
+          path: spec.issuerRef
+          value:
+            group: cert-manager.io
+            kind: Issuer
+            name: my-radius-freeradius-ca
+      - equal:
+          path: spec.privateKey
+          value:
+            algorithm: ECDSA
+            rotationPolicy: Always
+            size: 256
+      - equal:
+          path: spec.usages
+          value: [digital signature, key encipherment, server auth]
+      - contains:
+          path: spec.dnsNames
+          content: my-radius-freeradius.radius.svc
+      - notExists:
+          path: spec.commonName
+      - notExists:
+          path: spec.duration
+
+  - it: bootstraps the CA chain when it issues the EAP certificate
+    templates:
+      - templates/Issuer.yaml
+    asserts:
+      - hasDocuments:
+          count: 3
+
+  - it: renders no CA chain when it issues no certificate
+    templates:
+      - templates/Issuer.yaml
+    set:
+      modules.eap.tlsConfig.certificates_secret: my-eap
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: still bootstraps the CA for RADSEC alone
+    templates:
+      - templates/Issuer.yaml
+    set:
+      modules.eap.enabled: false
+      tls.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 3
+
+  - it: renders no CA chain when an issuer is supplied
+    templates:
+      - templates/Issuer.yaml
+    set:
+      tls.certManager.issuerRef.name: corp-ca
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: signs the EAP certificate with a supplied issuer and its settings
+    templates:
+      - templates/certificates/eap-tls.yaml
+    set:
+      tls.certManager.issuerRef:
+        group: cert-manager.io
+        kind: Issuer
+        name: corp-ca
+      modules.eap.tlsConfig.certificate:
+        dnsNames: [radius.example.com, radius2.example.com]
+        duration: 2160h
+        renewBefore: 720h
+        privateKey:
+          algorithm: RSA
+    asserts:
+      - equal:
+          path: spec.issuerRef.name
+          value: corp-ca
+      - equal:
+          path: spec.issuerRef.kind
+          value: Issuer
+      - equal:
+          path: spec.commonName
+          value: radius.example.com
+      - equal:
+          path: spec.dnsNames
+          value: [radius.example.com, radius2.example.com]
+      - equal:
+          path: spec.duration
+          value: 2160h
+      - equal:
+          path: spec.renewBefore
+          value: 720h
+      - equal:
+          path: spec.privateKey
+          value:
+            algorithm: RSA
+            rotationPolicy: Always
+            size: 2048
+
+  - it: renders no EAP certificate when its Secret is supplied
+    templates:
+      - templates/certificates/eap-tls.yaml
+    set:
+      modules.eap.tlsConfig.certificates_secret: my-eap
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: rejects an unknown key algorithm
+    templates:
+      - templates/ServiceAccount.yaml
+    set:
+      modules.eap.tlsConfig.certificate.privateKey.algorithm: DSA
+    asserts:
+      - failedTemplate: {}

@@ -67,6 +67,7 @@ data:
         auth = {{ ternary "yes" "no" .Values.logging.auth }}
         auth_badpass = {{ ternary "yes" "no" .Values.logging.auth_badpass }}
         auth_goodpass = {{ ternary "yes" "no" .Values.logging.auth_goodpass }}
+        suppress_secrets = {{ ternary "yes" "no" .Values.logging.suppress_secrets }}
 
         msg_denied = {{ .Values.logging.msg_denied | quote }}
     }
@@ -81,8 +82,8 @@ data:
         max_attributes = 200
         reject_delay = 1
         status_server = yes
-        require_message_authenticator = auto
-        limit_proxy_state = auto
+        require_message_authenticator = {{ .Values.security.requireMessageAuthenticator }}
+        limit_proxy_state = {{ .Values.security.limitProxyState }}
         allow_vulnerable_openssl = no
     }
 

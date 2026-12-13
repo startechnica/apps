@@ -1,0 +1,182 @@
+suite: EAP instances and disabledModules
+release:
+  name: my-radius
+  namespace: radius
+tests:
+  - it: accepts peap as the default EAP type
+    templates:
+      - templates/NOTES.txt
+    set:
+      modules.eap.default_eap_type: peap
+      modules.eap.methods: [ttls, peap]
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: renders an extra EAP module, taking unset settings from the main module
+    templates:
+      - templates/modules/eap-instances.yaml
+    set:
+      modules.eap.instances.inner-eap.default_eap_type: mschapv2
+      modules.eap.instances.inner-eap.methods: [mschapv2]
+    asserts:
+      - equal:
+          path: metadata.name
+          value: my-radius-freeradius-mods-eap-instances
+      - matchRegex:
+          path: data["inner-eap"]
+          pattern: 'eap inner-eap \{'
+      - matchRegex:
+          path: data["inner-eap"]
+          pattern: 'default_eap_type = mschapv2'
+      - matchRegex:
+          path: data["inner-eap"]
+          pattern: 'timer_expire = 60'
+      - matchRegex:
+          path: data["inner-eap"]
+          pattern: 'ignore_unknown_eap_types = no'
+      - matchRegex:
+          path: data["inner-eap"]
+          pattern: 'max_sessions = \$\{max_requests\}'
+      - matchRegex:
+          path: data["inner-eap"]
+          pattern: 'mschapv2 \{'
+      - notMatchRegex:
+          path: data["inner-eap"]
+          pattern: 'tls-config'
+
+  - it: renders nothing for extra EAP modules when the EAP module is off
+    templates:
+      - templates/modules/eap-instances.yaml
+    set:
+      modules.eap.enabled: false
+      modules.eap.instances.inner-eap.default_eap_type: mschapv2
+      modules.eap.instances.inner-eap.methods: [mschapv2]
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: mounts an extra EAP module at mods-enabled/<name>
+    templates:
+      - templates/Application.yaml
+    set:
+      modules.eap.instances.inner-eap.default_eap_type: mschapv2
+      modules.eap.instances.inner-eap.methods: [mschapv2]
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: freeradius-mods-eap-instances
+            mountPath: /etc/freeradius/mods-enabled/inner-eap
+            subPath: inner-eap
+            readOnly: true
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: freeradius-mods-eap-instances
+            configMap:
+              name: my-radius-freeradius-mods-eap-instances
+      - exists:
+          path: spec.template.metadata.annotations["checksum/configmap-mods-eap-instances"]
+
+  - it: rejects a TLS-based method in an extra EAP module
+    templates:
+      - templates/NOTES.txt
+    set:
+      modules.eap.instances.inner-eap.default_eap_type: peap
+      modules.eap.instances.inner-eap.methods: [peap]
+    asserts:
+      - failedTemplate:
+          errorPattern: 'Method `peap` needs a TLS configuration'
+
+  - it: rejects a default_eap_type that is not one of the module's methods
+    templates:
+      - templates/NOTES.txt
+    set:
+      modules.eap.instances.inner-eap.default_eap_type: md5
+      modules.eap.instances.inner-eap.methods: [mschapv2]
+    asserts:
+      - failedTemplate:
+          errorPattern: 'modules\.eap\.instances\.inner-eap'
+
+  - it: rejects an extra EAP module named after a chart module
+    templates:
+      - templates/NOTES.txt
+    set:
+      modules.eap.instances.pap.default_eap_type: mschapv2
+      modules.eap.instances.pap.methods: [mschapv2]
+    asserts:
+      - failedTemplate:
+          errorPattern: 'already a module file'
+
+  - it: mounts an empty file over each disabled module
+    templates:
+      - templates/modules/disabled.yaml
+      - templates/Application.yaml
+    set:
+      disabledModules: [echo, detail.log]
+    asserts:
+      - matchRegex:
+          path: data.echo
+          pattern: 'switched off'
+        template: templates/modules/disabled.yaml
+      - exists:
+          path: data["detail.log"]
+        template: templates/modules/disabled.yaml
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: freeradius-mods-disabled
+            mountPath: /etc/freeradius/mods-enabled/echo
+            subPath: echo
+            readOnly: true
+        template: templates/Application.yaml
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: freeradius-mods-disabled
+            configMap:
+              name: my-radius-freeradius-mods-disabled
+        template: templates/Application.yaml
+
+  - it: renders no disabled-modules ConfigMap by default
+    templates:
+      - templates/modules/disabled.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: rejects disabling a module the chart mounts
+    templates:
+      - templates/NOTES.txt
+    set:
+      disabledModules: [pap]
+    asserts:
+      - failedTemplate:
+          errorPattern: 'already mounts its own `pap` module'
+
+  - it: accepts disabling pap once the chart no longer mounts it
+    templates:
+      - templates/NOTES.txt
+    set:
+      modules.pap.enabled: false
+      disabledModules: [pap]
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: rejects a name listed twice
+    templates:
+      - templates/NOTES.txt
+    set:
+      disabledModules: [echo, echo]
+    asserts:
+      - failedTemplate:
+          errorPattern: 'listed more than once'
+
+  - it: rejects a name that is not a module file name
+    templates:
+      - templates/NOTES.txt
+    set:
+      disabledModules: ["../etc"]
+    asserts:
+      - failedTemplate:
+          errorPattern: 'not a module file name'

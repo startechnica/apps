@@ -18,8 +18,8 @@ validator's allowed-dialect list.
 */}}
 {{- define "freeradius.bootstrap.database.image" -}}
 {{- $defaults := dict
-    "mysql"      (dict "registry" "public.ecr.aws" "repository" "bitnami/mariadb"    "tag" "12.2.2")
-    "postgresql" (dict "registry" "public.ecr.aws" "repository" "bitnami/postgresql" "tag" "18.4.0")
+    "mysql"      (dict "registry" "docker.io" "repository" "bitnamilegacy/mariadb"    "tag" "11.4.7-debian-12-r2")
+    "postgresql" (dict "registry" "docker.io" "repository" "bitnamilegacy/postgresql" "tag" "17.6.0-debian-12-r4")
 -}}
 {{- $default := index $defaults .Values.modules.sql.dialect | default dict -}}
 {{- $user := .Values.bootstrap.database.image -}}

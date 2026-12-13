@@ -1,0 +1,42 @@
+{{- /*
+(c) 2026 Firmansyah Nainggolan <firmansyah@nainggolan.id>. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
+{{- if and .Values.modules.eap.enabled .Values.modules.eap.instances }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ printf "%s-%s" (include "st-common.names.fullname" .) "mods-eap-instances" }}
+  namespace: {{ include "st-common.names.namespace" . | quote }}
+  labels: {{- include "st-common.labels.standard" (dict "customLabels" .Values.commonLabels "context" $) | nindent 4 }}
+    app.kubernetes.io/component: freeradius
+  {{- if .Values.commonAnnotations }}
+  annotations: {{- include "st-common.tplvalues.render" (dict "value" .Values.commonAnnotations "context" $) | nindent 4 }}
+  {{- end }}
+data:
+  {{- /* One key per extra EAP module, mounted at mods-enabled/<name> (subPath).
+         Each is an `eap <name> { }` module for inner methods, called from a
+         virtual server (for example PEAP's inner EAP-MSCHAPv2 in an
+         inner-tunnel site). Settings left unset take the main module's value. */}}
+  {{- $main := .Values.modules.eap }}
+  {{- range $name, $cfg := .Values.modules.eap.instances }}
+  {{- $cfg = default dict $cfg }}
+  {{ $name }}: |-
+    ## modules/{{ $name }} -- extra EAP module (rlm_eap), inner methods only
+    eap {{ $name }} {
+        default_eap_type = {{ $cfg.default_eap_type }}
+
+        timer_expire = {{ ternary $cfg.timer_expire $main.timer_expire (hasKey $cfg "timer_expire") }}
+        ignore_unknown_eap_types = {{ ternary "yes" "no" (ternary $cfg.ignore_unknown_eap_types $main.ignore_unknown_eap_types (hasKey $cfg "ignore_unknown_eap_types")) }}
+        cisco_accounting_username_bug = {{ ternary "yes" "no" (ternary $cfg.cisco_accounting_username_bug $main.cisco_accounting_username_bug (hasKey $cfg "cisco_accounting_username_bug")) }}
+        max_sessions = {{ ternary $cfg.max_sessions $main.max_sessions (hasKey $cfg "max_sessions") }}
+        {{- range $method := $cfg.methods }}
+
+        {{ $method }} {
+            {{- include "freeradius.tplvalues.renderConfig" (dict "value" (index $cfg $method) "context" $) | nindent 12 }}
+        }
+        {{- end }}
+    }
+  {{- end }}
+{{- end }}

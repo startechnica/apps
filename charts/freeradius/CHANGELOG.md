@@ -1,5 +1,107 @@
 # Changelog
 
+## 1.3.0 (2026-12-13) — appVersion 3.2.11 (from 3.2.8)
+
+### Added
+
+- `security.requireMessageAuthenticator` and `security.limitProxyState`
+  (`auto`, `yes` or `no`) set the matching BlastRADIUS settings in
+  `radiusd.conf`, which was fixed at `auto` for both. The default stays
+  `auto`. Quote `"yes"` and `"no"` in your values: unquoted, YAML reads
+  them as booleans and the schema rejects them.
+- `logging.suppress_secrets` (default `true`) controls whether secrets are
+  hidden in debug output. FreeRADIUS 3.2.9 and later hide them by default,
+  and 3.2.8 did not. Set `false` to see them while troubleshooting.
+- `modules.eap.instances` renders extra EAP modules for inner methods, each
+  as `eap <name> { }` at `mods-enabled/<name>`: for example the
+  EAP-MSCHAPv2 module an inner-tunnel site runs for PEAP. Settings left out
+  take the main module's values.
+- `modules.eap.tlsConfig.certificate.*` sets the EAP server certificate the
+  chart issues through cert-manager: `dnsNames` (the names supplicants check;
+  the first is the common name), `duration`, `renewBefore`, `usages` and
+  `privateKey.{algorithm,size,rotationPolicy}`. Unset, it renders as before
+  apart from `usages` (below). Point `tls.certManager.issuerRef` at an
+  existing CA Issuer to sign it with a CA your devices already trust.
+- `disabledModules` switches off modules the image loads by default, such as
+  `echo`, by mounting an empty file over each. `modules.<name>.enabled:
+  false` still only stops the chart mounting its own file.
+
+### Changed
+
+- **BREAKING** — the status port (`udp-status`, 18121) is no longer
+  published on the main Service or the per-pod Services. With
+  `service.type: LoadBalancer` or `NodePort` it used to reach outside the
+  cluster, guarded only by the exporter's shared secret, since the status
+  site accepts that client from any address. The metrics exporter now
+  reaches it through `<fullname>-status`, a ClusterIP Service rendered with
+  `metrics.enabled: true`. `service.nodePorts.status` is removed. Anything
+  that queried the status port through the main Service must use
+  `<fullname>-status` from inside the cluster instead. The headless Service
+  (StatefulSet only) keeps the port, since it has no external address.
+- The EAP module now renders `ecdh_curve`, from the new
+  `modules.eap.tlsConfig.ecdh_curve`. Its default, empty, lets OpenSSL
+  choose the curve, as the stock EAP module does. Before, the line was
+  missing and FreeRADIUS offered only `prime256v1`. Set
+  `ecdh_curve: prime256v1` to keep the old behaviour.
+
+### Fixed
+
+- The chart no longer bootstraps its own CA (self-signed `Issuer`, CA
+  `Certificate` and CA `Issuer`) when it issues no certificate. It used to
+  render that chain whenever cert-manager was installed and
+  `tls.certManager.issuerRef.name` was empty, even with RADSEC and the
+  gateway certificate off and `modules.eap.tlsConfig.certificates_secret`
+  set, so nothing used it. After upgrading, such releases show the three
+  resources as no longer rendered; cert-manager leaves the CA Secret behind.
+- The EAP server certificate now carries the `server auth` usage
+  (`modules.eap.tlsConfig.certificate.usages`), which Windows supplicants
+  require. cert-manager reissues existing EAP certificates once, from the
+  same issuer.
+- Images that no longer exist. Bitnami has withdrawn its free images from
+  Docker Hub and public ECR, so these defaults failed to pull. They now use
+  `docker.io/bitnamilegacy`, Bitnami's frozen copy, which still pulls but
+  gets no updates:
+  - the bundled MariaDB (`mariadb.image`) and PostgreSQL
+    (`postgresql.image`): `bitnamilegacy/mariadb:11.4.7-debian-12-r2` and
+    `bitnamilegacy/postgresql:17.6.0-debian-12-r4`, the subcharts' own tags;
+  - the `db-bootstrap` init container's per-dialect defaults: the same two
+    images (from `public.ecr.aws/bitnami/mariadb:12.2.2` and
+    `postgresql:18.4.0`). If your external PostgreSQL is newer than 17, set
+    `bootstrap.database.image.*` to a client that matches it;
+  - the volume-permissions init container: `bitnamilegacy/os-shell:12-debian-12-r51`
+    (from `public.ecr.aws/bitnami/os-shell:12`).
+
+  Treat these as a stopgap and point the values at your own mirror when you
+  can.
+- The Redis exporter (`redis.metrics.enabled: true`) is pinned to
+  `bitnamilegacy/redis-exporter:1.76.0-debian-12-r0` instead of the
+  subchart's `bitnami/redis-exporter:latest`.
+- `modules.eap.default_eap_type: peap` is accepted. The check allowed only
+  `tls` and `ttls`, although `peap` is in the default `methods`.
+
+### Security
+
+- Default image updated to `freeradius/freeradius-server:3.2.11`.
+  Upstream 3.2.11 ships many security fixes and deprecates all earlier
+  3.2.x releases.
+
+### Changed
+
+Upstream behaviour changes since 3.2.8 that can affect an existing
+release:
+
+- PEAP SoH support is removed.
+- The default EAP TLS `buffer_size` drops from 64k to 4k.
+- `Chargeable-User-Identity` is no longer hex encoded, so CUI values can
+  change if your policy is updated to match.
+- The `affinity_id` option of `home_server_pool` is removed. Custom
+  proxy configuration that sets it needs `track_home_server` instead.
+
+The bundled Redis (`redis.enabled: true`) now defaults to
+`ghcr.io/firmansyahn/containers/redis:8.10.2` (from
+`public.ecr.aws/bitnami/redis:8.6.2`), a self-built, multi-arch
+(amd64, arm64) rebuild of the Bitnami Redis container.
+
 ## 1.2.0 (2026-06-02)
 
 ### Added

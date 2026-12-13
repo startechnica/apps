@@ -236,13 +236,16 @@ true
 {{/*
 Cert-manager CA bootstrap. Active when the chart issues via cert-manager
 (`freeradius.tls.useCertManager`) but no external issuer is supplied
-(`tls.certManager.issuerRef.name` empty). In that case the chart renders its own
-self-signed `Issuer` -> CA `Certificate` -> CA `Issuer` chain
-(`templates/Issuer.yaml`) and the leaf Certificates reference the CA Issuer.
-When `issuerRef.name` is set the leaves use that issuer instead.
+(`tls.certManager.issuerRef.name` empty) AND the chart issues at least one
+certificate: the EAP server certificate, the RADSEC certificate or the gateway
+certificate. In that case the chart renders its own self-signed `Issuer` -> CA
+`Certificate` -> CA `Issuer` chain (`templates/Issuer.yaml`) and the leaf
+Certificates reference the CA Issuer. When `issuerRef.name` is set the leaves
+use that issuer instead. With no leaf to sign there is no CA either.
 */}}
 {{- define "freeradius.tls.certManager.bootstrapCA" -}}
-{{- if and (include "freeradius.tls.useCertManager" .) (not .Values.tls.certManager.issuerRef.name) -}}
+{{- $issuesLeaf := or (include "freeradius.eap.tlsConfig.createCertificate" .) .Values.tls.enabled (and .Values.gateway.enabled .Values.gateway.tls.enabled) -}}
+{{- if and (include "freeradius.tls.useCertManager" .) (not .Values.tls.certManager.issuerRef.name) $issuesLeaf -}}
 true
 {{- end -}}
 {{- end -}}
