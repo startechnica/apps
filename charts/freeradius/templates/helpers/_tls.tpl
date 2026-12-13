@@ -300,3 +300,45 @@ Recovery chain on first invocation per render:
   {{- $_ := set $ "_freeradiusTlsCa" $ca -}}
 {{- end -}}
 {{- end -}}
+
+{{/*
+cert-manager `spec.privateKey` body from a `certificate.privateKey` values
+block (RADSEC and EAP). An empty size means 256 for ECDSA and 2048 for RSA;
+Ed25519 takes none.
+Usage: {{ include "freeradius.tls.certManager.privateKey" .Values.tls.certificate.privateKey }}
+*/}}
+{{- define "freeradius.tls.certManager.privateKey" -}}
+{{- $key := default dict . -}}
+{{- $algorithm := default "ECDSA" $key.algorithm -}}
+{{- $size := $key.size -}}
+{{- if and (not $size) (ne $algorithm "Ed25519") -}}
+{{- $size = ternary 2048 256 (eq $algorithm "RSA") -}}
+{{- end -}}
+algorithm: {{ $algorithm }}
+rotationPolicy: {{ default "Always" $key.rotationPolicy }}
+{{- if $size }}
+size: {{ $size }}
+{{- end }}
+{{- end -}}
+
+{{/*
+Names of the RADSEC server certificate, without the in-cluster Service
+names: `tls.certificate.dnsNames`, then `gateway.hostnames` (which a
+TLS-passthrough route forwards to this certificate), duplicates dropped.
+Returns a YAML list.
+*/}}
+{{- define "freeradius.tls.certificate.dnsNames" -}}
+{{- $cert := default dict .Values.tls.certificate -}}
+{{- $names := concat (default list $cert.dnsNames) (default list .Values.gateway.hostnames) | uniq -}}
+{{- toYaml $names -}}
+{{- end -}}
+
+{{/*
+Returns "true" when the chart renders the RADSEC self-proxy: `client
+127.0.0.1` in `clients radsec { }`, plus `home_server radsec`,
+`home_server_pool radsec` and `realm radsec`, and the
+`clients-radsec-secret` credential they share.
+*/}}
+{{- define "freeradius.radsec.loopback" -}}
+{{- if and .Values.tls.enabled (dig "loopback" "enabled" true .Values.sites.radsec) -}}true{{- end -}}
+{{- end -}}

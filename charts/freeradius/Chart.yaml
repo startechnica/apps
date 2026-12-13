@@ -5,35 +5,13 @@ annotations:
       image: docker.io/freeradius/freeradius-server:3.2.11
   artifacthub.io/changes: |
     - kind: added
-      description: "`modules.eap.tlsConfig.certificate.*` sets the cert-manager EAP server certificate: `dnsNames`, `duration`, `renewBefore`, `usages` and `privateKey`."
-    - kind: fixed
-      description: "The chart no longer bootstraps its own CA when it issues no certificate (RADSEC and gateway off, EAP Secret supplied)."
-    - kind: fixed
-      description: "The EAP server certificate carries the `server auth` usage that Windows supplicants require; existing ones are reissued once."
+      description: "`tls.certificate.*` sets the RADSEC server certificate: `dnsNames` (the first is the common name), `duration`, `renewBefore`, `usages` and `privateKey` (ECDSA P-256 by default, RSA for NASes that need it). Names no longer have to go in `gateway.hostnames`."
+    - kind: added
+      description: "`sites.radsec.loopback.enabled` (default `true`) switches off the RADSEC self-proxy: `client 127.0.0.1`, `home_server radsec`, `home_server_pool radsec`, `realm radsec` and the `clients-radsec-secret` credential."
     - kind: security
-      description: "**BREAKING** — the status port is no longer published on the main or per-pod Services, so `service.type: LoadBalancer` / `NodePort` no longer exposes it. The metrics exporter uses the new ClusterIP `<fullname>-status` Service. `service.nodePorts.status` is removed."
-    - kind: added
-      description: "`modules.eap.instances` renders extra EAP modules for inner methods (for example PEAP's inner EAP-MSCHAPv2), each at `mods-enabled/<name>`."
-    - kind: added
-      description: "`disabledModules` switches off modules the image loads by default (for example `echo`) by mounting an empty file over each."
-    - kind: changed
-      description: "The EAP module renders `ecdh_curve` from the new `modules.eap.tlsConfig.ecdh_curve`, default empty (OpenSSL chooses, as in the stock module). It was missing, so FreeRADIUS offered only `prime256v1`."
+      description: "The RADSEC listener and loopback no longer set `ca_path = ${cadir}`, so only the CA in the RADSEC Secret signs trusted NAS client certificates. `sites.radsec.tls.ca_path` sets a directory when you need one."
     - kind: fixed
-      description: "Bitnami images that no longer pull (MariaDB and PostgreSQL subcharts, the `db-bootstrap` and volume-permissions init containers) now default to `docker.io/bitnamilegacy`, Bitnami's frozen copy. A stopgap until you mirror them."
-    - kind: fixed
-      description: "The Redis exporter image is pinned to `bitnamilegacy/redis-exporter:1.76.0-debian-12-r0` instead of `latest`."
-    - kind: fixed
-      description: "`modules.eap.default_eap_type: peap` is accepted; the check allowed only `tls` and `ttls`."
-    - kind: added
-      description: "`security.requireMessageAuthenticator` and `security.limitProxyState` (`auto`, `yes` or `no`; default `auto`) set the matching BlastRADIUS settings in `radiusd.conf`."
-    - kind: added
-      description: "`logging.suppress_secrets` (default `true`, as upstream since 3.2.9) controls whether secrets are hidden in debug output."
-    - kind: security
-      description: "Default image updated to FreeRADIUS 3.2.11 (from 3.2.8). Upstream 3.2.11 ships many security fixes and deprecates all earlier 3.2.x releases."
-    - kind: changed
-      description: "Upstream behaviour changes since 3.2.8: PEAP SoH support is removed, the default EAP TLS `buffer_size` drops from 64k to 4k, and `Chargeable-User-Identity` is no longer hex encoded."
-    - kind: changed
-      description: "Bundled Redis (`redis.enabled: true`) now defaults to `ghcr.io/firmansyahn/containers/redis:8.10.2` (from `public.ecr.aws/bitnami/redis:8.6.2`)."
+      description: "`createDefaultInstance.homeServer` / `homeServerPool` on a StatefulSet now mount the files `radiusd.conf` includes; without RADSEC or `homeServers` they were included but not mounted."
 apiVersion: v2
 appVersion: 3.2.11
 dependencies:
@@ -75,4 +53,4 @@ sources:
   - https://github.com/FreeRADIUS/freeradius-server
   - https://github.com/startechnica/apps.git
 type: application
-version: 1.3.0
+version: 1.4.0

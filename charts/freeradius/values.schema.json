@@ -1099,6 +1099,9 @@
                 },
                 "private_key_password": {
                   "type": "string"
+                },
+                "ca_path": {
+                  "type": "string"
                 }
               }
             },
@@ -1131,6 +1134,14 @@
                   "virtual_server": {
                     "type": "string"
                   }
+                }
+              }
+            },
+            "loopback": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
                 }
               }
             }
@@ -2142,6 +2153,55 @@
                 },
                 "secretName": {
                   "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "certificate": {
+          "type": "object",
+          "properties": {
+            "dnsNames": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "duration": {
+              "type": "string"
+            },
+            "renewBefore": {
+              "type": "string"
+            },
+            "usages": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "privateKey": {
+              "type": "object",
+              "properties": {
+                "algorithm": {
+                  "type": "string",
+                  "enum": [
+                    "ECDSA",
+                    "RSA",
+                    "Ed25519"
+                  ]
+                },
+                "size": {
+                  "type": [
+                    "string",
+                    "integer"
+                  ]
+                },
+                "rotationPolicy": {
+                  "type": "string",
+                  "enum": [
+                    "Always",
+                    "Never"
+                  ]
                 }
               }
             }

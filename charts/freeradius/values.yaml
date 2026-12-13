@@ -1063,9 +1063,11 @@ sites:
   ## @param sites.radsec.listen.check_client_connections Emit `check_client_connections = yes` so FreeRADIUS validates the client connection (TCP/TLS handshake) up front and rejects unauthorised peers before parsing RADIUS packets. Default `false` (directive omitted, matches FreeRADIUS image default).
   ## @param sites.radsec.tls.cipher_list [array] OpenSSL cipher tokens passed to the RADSEC server's `tls { cipher_list = ... }` directive. The chart joins the entries with `:` (OpenSSL cipher-list separator) and applies the same value to the chart-managed `home_server radsec` loopback block in `home-servers.conf` so both peers negotiate consistently. The single-item list `["DEFAULT"]` keeps the upstream image's default list; set to explicit tokens to constrain (e.g. `["HIGH", "!aNULL", "!MD5"]` → `HIGH:!aNULL:!MD5`). Empty list `[]` also falls back to `DEFAULT`.
   ## @param sites.radsec.tls.private_key_password Password for the RADSEC private key when it is password-protected. Renders the `tls { private_key_password = $ENV{...} }` line in both the radsec listener and the chart-managed `home_server radsec` loopback. Auto-generated into the chart credentials Secret (`sites-radsec-privkey-password`) when left empty; the env-var (`FREERADIUS_SITES_RADSEC_PRIVKEY_PASSWORD`) is wired only when this value is set.
+  ## @param sites.radsec.tls.ca_path Directory of hashed CA certificates (`c_rehash` names) trusted, on top of `ca_file`, to sign NAS client certificates; also set on the loopback `home_server radsec`. Empty (the default) leaves `ca_path` out, so only the CA in the RADSEC Secret (`ca.crt`) is trusted. Up to 1.3.0 the chart always set `${cadir}`.
+  ## @param sites.radsec.loopback.enabled Render the RADSEC self-proxy: `client 127.0.0.1` in `clients radsec { }`, `home_server radsec`, `home_server_pool radsec`, `realm radsec`, and the `clients-radsec-secret` credential they share. Set `false` when no request is proxied to `realm radsec`; `sites.radsec.clients` must then list at least one NAS.
   ## @param sites.radsec.radsecSecret RADIUS shared secret for the loopback `clients radsec { client 127.0.0.1 { secret = … } }` block in the RADSEC virtual server. Stored under `clients-radsec-secret` in the chart-managed credentials Secret and injected via `$ENV{FREERADIUS_CLIENTS_RADSEC_SECRET}`. Auto-generated when empty; FreeRADIUS defaults the secret to literal `"radsec"` for `proto = tls` so any value works.
   ## @param sites.radsec.existingConfigMap Mount an existing ConfigMap (must contain a `radsec` key with the virtual-server config) at `sites-enabled/radsec` instead of the chart-rendered one; the chart then skips rendering its own.
-  ## @param sites.radsec.clients [array] Additional external RADSEC peers (NASes, WiFi controllers, switches, VPN concentrators) authorised to connect on port `containerPorts.radsec`. Each entry renders a `client <name> { ... }` block inside the existing `clients radsec { }` group; the chart-managed loopback `client 127.0.0.1` (used by `home_server radsec` for the self-proxy pattern) is always emitted alongside, so don't add `127.0.0.1` here. Each entry: `name` is the on-config identifier (DNS-1123 label); `ipaddr` is an IPv4 host or CIDR (`192.0.2.50` / `192.0.2.0/24`); `ipv6addr` optional IPv6 variant — setting BOTH on the same entry renders TWO sibling `client { }` blocks (`<name>` for v4, `<name>_v6` for v6) sharing every other directive, since FreeRADIUS client blocks hold a single address each; `secret` is the RADIUS shared secret — FreeRADIUS defaults this to literal `"radsec"` for `proto = tls`, so an empty value works for vanilla RADSEC, set it when your NAS uses a real secret (use `$ENV{...}` to pull from `extraEnvVarsSecret`); `require_message_authenticator: true` enforces the BlastRADIUS mitigation per client; `nas_type` is a free-form NAS-Type tag (default `other`); `virtual_server` (optional) overrides the listener's default virtual server for this client. All field names mirror FreeRADIUS native `client { }` directive names.
+  ## @param sites.radsec.clients [array] Additional external RADSEC peers (NASes, WiFi controllers, switches, VPN concentrators) authorised to connect on port `containerPorts.radsec`. Each entry renders a `client <name> { ... }` block inside the existing `clients radsec { }` group; the chart-managed loopback `client 127.0.0.1` (used by `home_server radsec` for the self-proxy pattern) is emitted alongside unless `sites.radsec.loopback.enabled` is `false`, so don't add `127.0.0.1` here. Each entry: `name` is the on-config identifier (DNS-1123 label); `ipaddr` is an IPv4 host or CIDR (`192.0.2.50` / `192.0.2.0/24`); `ipv6addr` optional IPv6 variant — setting BOTH on the same entry renders TWO sibling `client { }` blocks (`<name>` for v4, `<name>_v6` for v6) sharing every other directive, since FreeRADIUS client blocks hold a single address each; `secret` is the RADIUS shared secret — FreeRADIUS defaults this to literal `"radsec"` for `proto = tls`, so an empty value works for vanilla RADSEC, set it when your NAS uses a real secret (use `$ENV{...}` to pull from `extraEnvVarsSecret`); `require_message_authenticator: true` enforces the BlastRADIUS mitigation per client; `nas_type` is a free-form NAS-Type tag (default `other`); `virtual_server` (optional) overrides the listener's default virtual server for this client. All field names mirror FreeRADIUS native `client { }` directive names.
   ##
   radsec:
     enabled: false
@@ -1081,6 +1083,9 @@ sites:
       cipher_list:
         - "DEFAULT"
       private_key_password: ""
+      ca_path: ""
+    loopback:
+      enabled: true
     ## clients:
     ##   - name: ap-controller
     ##     ipaddr: 192.0.2.50/32
@@ -2060,6 +2065,27 @@ tls:
       duration: 87600h
       renewBefore: ""
       secretName: ""
+  ## The RADSEC server certificate. The chart always adds its in-cluster
+  ## Service names, and `gateway.hostnames` when set (a TLS-passthrough route
+  ## hands NASes this certificate).
+  ##
+  ## @param tls.certificate.dnsNames [array] Names NASes connect to and check. The first is the common name. Also used by the self-signed fallback (no cert-manager).
+  ## @param tls.certificate.duration Validity of the cert-manager certificate (cert-manager's default when empty).
+  ## @param tls.certificate.renewBefore Renew it this far before expiry (cert-manager's default when empty).
+  ## @param tls.certificate.usages [array] Key usages. Empty is cert-manager's default (`digital signature`, `key encipherment`, no extended usage), which also lets the loopback `home_server radsec` present it as a client certificate; list `client auth` with `server auth` if you set them.
+  ## @param tls.certificate.privateKey.algorithm `ECDSA`, `RSA` (for NASes that only take RSA) or `Ed25519`.
+  ## @param tls.certificate.privateKey.size Key size. Empty is 256 for ECDSA and 2048 for RSA.
+  ## @param tls.certificate.privateKey.rotationPolicy `Always` (new key on renewal) or `Never`.
+  ##
+  certificate:
+    dnsNames: []
+    duration: ""
+    renewBefore: ""
+    usages: []
+    privateKey:
+      algorithm: ECDSA
+      size: ""
+      rotationPolicy: Always
 
 
 ## =============================================================================

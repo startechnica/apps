@@ -22,6 +22,7 @@ install path, so a `fail` here aborts the operation).
 {{- $messages = append $messages (include "freeradius.validate.sql.backend" .) -}}
 {{- $messages = append $messages (include "freeradius.validate.rest" .) -}}
 {{- $messages = append $messages (include "freeradius.validate.eap" .) -}}
+{{- $messages = append $messages (include "freeradius.validate.radsec" .) -}}
 {{- $messages = append $messages (include "freeradius.validate.eapInstances" .) -}}
 {{- $messages = append $messages (include "freeradius.validate.disabledModules" .) -}}
 {{- $messages = append $messages (include "freeradius.validate.cache" .) -}}
@@ -327,6 +328,18 @@ Rejects:
 {{- $msgs = append $msgs "freeradius: disabledModules\n    A module is listed more than once." -}}
 {{- end -}}
 {{- join "\n" $msgs -}}
+{{- end -}}
+
+{{/*
+Validation message: a chart-rendered RADSEC site needs a client. With the
+loopback off and no `sites.radsec.clients`, `clients radsec { }` is empty and
+the listener accepts no connection.
+*/}}
+{{- define "freeradius.validate.radsec" -}}
+{{- if and .Values.tls.enabled (not .Values.sites.radsec.existingConfigMap) (not (include "freeradius.radsec.loopback" .)) (not .Values.sites.radsec.clients) -}}
+freeradius: sites.radsec
+    `sites.radsec.loopback.enabled` is false and `sites.radsec.clients` is empty, so the RADSEC listener would accept no client. List your NASes under `sites.radsec.clients`.
+{{- end -}}
 {{- end -}}
 
 {{/*

@@ -134,10 +134,10 @@ spec:
         {{- if .Files.Get "files/proxy.conf" }}
         checksum/configmap-proxy: {{ include (print $.Template.BasePath "/configmaps/proxy.yaml") . | sha256sum }}
         {{- end }}
-        {{- if or .Values.homeServers .Values.tls.enabled }}
+        {{- if include "freeradius.homeServers.enabled" . }}
         checksum/configmap-home-servers: {{ include (print $.Template.BasePath "/configmaps/home-servers.yaml") . | sha256sum }}
         {{- end }}
-        {{- if or .Values.homeServerPools .Values.tls.enabled }}
+        {{- if include "freeradius.homeServerPools.enabled" . }}
         checksum/configmap-home-server-pools: {{ include (print $.Template.BasePath "/configmaps/home-server-pools.yaml") . | sha256sum }}
         {{- end }}
         checksum/configmap-realms: {{ include (print $.Template.BasePath "/configmaps/realms.yaml") . | sha256sum }}
@@ -460,13 +460,13 @@ spec:
               subPath: proxy.conf
               readOnly: true
             {{- end }}
-            {{- if or .Values.homeServers .Values.tls.enabled }}
+            {{- if include "freeradius.homeServers.enabled" . }}
             - name: freeradius-home-servers
               mountPath: /opt/startechnica/freeradius/home-servers.conf
               subPath: home-servers.conf
               readOnly: true
             {{- end }}
-            {{- if or .Values.homeServerPools .Values.tls.enabled }}
+            {{- if include "freeradius.homeServerPools.enabled" . }}
             - name: freeradius-home-server-pools
               mountPath: /opt/startechnica/freeradius/home-server-pools.conf
               subPath: home-server-pools.conf
@@ -819,12 +819,12 @@ spec:
           configMap:
             name: {{ printf "%s-proxy" (include "st-common.names.fullname" .) }}
         {{- end }}
-        {{- if or .Values.homeServers .Values.tls.enabled }}
+        {{- if include "freeradius.homeServers.enabled" . }}
         - name: freeradius-home-servers
           configMap:
             name: {{ printf "%s-home-servers" (include "st-common.names.fullname" .) }}
         {{- end }}
-        {{- if or .Values.homeServerPools .Values.tls.enabled }}
+        {{- if include "freeradius.homeServerPools.enabled" . }}
         - name: freeradius-home-server-pools
           configMap:
             name: {{ printf "%s-home-server-pools" (include "st-common.names.fullname" .) }}

@@ -19,9 +19,9 @@ data:
            charts that override .Values.realms don't accidentally drop
            them. A user-supplied entry with the same `name` in .Values.realms
            wins (the corresponding static block below is skipped to avoid a
-           Duplicate realm error). `realm radsec` is gated on tls.enabled
-           since the radsec home_server / home_server_pool only exist when
-           the RADSEC virtual server is rendered. */}}
+           Duplicate realm error). `realm radsec` is gated like the radsec
+           home_server / home_server_pool it points at
+           (freeradius.radsec.loopback). */}}
     {{- $hasLocal := false }}
     {{- $hasRadsec := false }}
     {{- range .Values.realms }}
@@ -32,7 +32,7 @@ data:
     realm LOCAL {
     }
     {{- end }}
-    {{- if and .Values.tls.enabled (not $hasRadsec) }}
+    {{- if and (include "freeradius.radsec.loopback" .) (not $hasRadsec) }}
     realm radsec {
         auth_pool = radsec
     }

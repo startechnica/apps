@@ -3,7 +3,7 @@
 # Helm chart for FreeRADIUS
 
 [![Artifact Hub](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/startechnica)](https://artifacthub.io/packages/search?repo=startechnica)
-![Version](https://img.shields.io/badge/Version-1.3.0-informational?style=flat-square)
+![Version](https://img.shields.io/badge/Version-1.4.0-informational?style=flat-square)
 ![Type](https://img.shields.io/badge/Type-application-informational?style=flat-square)
 ![AppVersion](https://img.shields.io/badge/AppVersion-3.2.11-informational?style=flat-square)
 
@@ -83,7 +83,7 @@ In addition to whatever you add via `extraEnvVars*`, the chart injects a small f
 | `FREERADIUS_MODS_SQL_PASSWORD`                | `modules.sql.enabled`                                                                                                                         | DB credentials (bundled `mariadb` / `postgresql` subchart Secret, or `externalDatabase.existingSecret`) | `rlm_sql` `password = $ENV{...}` in `mods-enabled/sql`                                                              |
 | `FREERADIUS_SITES_STATUS_SECRET`              | `sites.status.enabled`                                                                                                                        | Chart credentials Secret, key `sites-status-secret`                                      | Shared secret for the status virtual server's loopback `client probe { }` + the `radclient` healthcheck             |
 | `FREERADIUS_SITES_RADSEC_PRIVKEY_PASSWORD`    | `tls.enabled` **AND** `sites.radsec.tls.private_key_password` is set                                                                          | Chart credentials Secret, key `sites-radsec-privkey-password`                            | `tls { private_key_password = $ENV{...} }` in **both** the RADSEC listener and the chart-managed `home_server radsec` |
-| `FREERADIUS_CLIENTS_RADSEC_SECRET`            | `tls.enabled`                                                                                                                                 | Chart credentials Secret, key `clients-radsec-secret`                                    | Shared secret for the RADSEC loopback `client 127.0.0.1` and the chart-managed `home_server radsec` (self-proxy pattern) |
+| `FREERADIUS_CLIENTS_RADSEC_SECRET`            | `tls.enabled` and `sites.radsec.loopback.enabled`                                                                                             | Chart credentials Secret, key `clients-radsec-secret`                                    | Shared secret for the RADSEC loopback `client 127.0.0.1` and the chart-managed `home_server radsec` (self-proxy pattern) |
 | `FREERADIUS_MODS_REST_PASSWORD`               | `modules.rest.enabled` (empty-string `envFrom` fallback always wired; an explicit `env:` secretKeyRef overrides when `modules.rest.auth != "none"`) | rlm_rest module Secret, key `mods-rest-password`                                         | `rlm_rest` body-template `password` field                                                                             |
 | `FREERADIUS_MODS_REDIS_PASSWORD`              | Redis-with-auth in use — bundled `redis.enabled: true` (auth on by default) OR explicit `modules.redis.existingSecret`                        | Bundled Redis subchart Secret OR BYO Secret named by `modules.redis.existingSecret`      | `rlm_redis` and Redis-backed `rlm_cache` connection password                                                          |
 | `FREERADIUS_MODS_EAP_TLS_PRIVKEY_PASSWORD`    | `modules.eap.enabled` **AND** `modules.eap.tlsConfig.private_key_password` is set                                                             | Chart credentials Secret, key `mods-eap-tls-privkey-password`                            | EAP module's `tls-config { private_key_password = $ENV{...} }`                                                       |
@@ -587,6 +587,21 @@ sites:
 
 Each entry renders one `client <name> { … proto = tls … }` block inside the existing `clients radsec { }` group alongside the chart-managed loopback. Use `$ENV{…}` for the per-client secret and inject it via `extraEnvVarsSecret`.
 
+The names NASes connect to go in `tls.certificate.dnsNames`; the first is the common name. The chart adds its in-cluster Service names, and `gateway.hostnames` when you route RADSEC through a Gateway. The same block sets the cert-manager `duration`, `renewBefore`, `usages` and `privateKey` (`ECDSA` P-256 by default; set `algorithm: RSA` for a NAS that only takes RSA):
+
+```yaml
+tls:
+  enabled: true
+  certificate:
+    dnsNames: [radius.example.com]
+    privateKey:
+      algorithm: RSA      # size defaults to 2048
+```
+
+The listener trusts only the CA in the RADSEC Secret (`ca.crt`) to sign NAS client certificates. To trust a directory of hashed CA certificates as well, set `sites.radsec.tls.ca_path`; the chart set `${cadir}` there up to 1.3.0.
+
+If nothing proxies to `realm radsec`, set `sites.radsec.loopback.enabled: false`. The chart then leaves out `client 127.0.0.1`, `home_server radsec`, `home_server_pool radsec`, `realm radsec` and the `clients-radsec-secret` credential. `sites.radsec.clients` must then list at least one NAS, or the render fails.
+
 Common follow-ups:
 
 - **Loopback shared secret (recommended to pin)**: set `sites.radsec.radsecSecret` to a stable value of your choice (FreeRADIUS treats the literal `"radsec"` as the default for `proto = tls`, so any non-empty value works). When left empty the chart auto-generates one into the credentials Secret (`clients-radsec-secret`) and injects it via `$ENV{FREERADIUS_CLIENTS_RADSEC_SECRET}` — fine for a live `helm install` / `helm upgrade` (the value is recovered via `lookup` and preserved across releases), but in `helm template` / GitOps workflows it is **regenerated on every render** and rotates out from under the running pod's `home_server radsec` self-proxy. See [§Auto-generated credentials](#auto-generated-credentials) for the full caveat.
@@ -600,7 +615,7 @@ Common follow-ups:
 When you don't supply them, the chart auto-generates several credentials into the chart-managed Secret (`<release>-freeradius`):
 
 - `sites-status-secret` — shared secret for the RADIUS `status` virtual server (probes + metrics exporter).
-- `clients-radsec-secret` — RADIUS shared secret for the RADSEC loopback `client 127.0.0.1` (only when `tls.enabled`; auto-generated when `sites.radsec.radsecSecret` is empty).
+- `clients-radsec-secret` — RADIUS shared secret for the RADSEC loopback `client 127.0.0.1` (only when `tls.enabled` and `sites.radsec.loopback.enabled`; auto-generated when `sites.radsec.radsecSecret` is empty).
 - `sites-radsec-privkey-password` — RADSEC private-key passphrase (only when `tls.enabled` AND `sites.radsec.tls.private_key_password` is set).
 - `mods-eap-tls-privkey-password` — EAP private-key passphrase (only when `modules.eap.enabled` AND `modules.eap.tlsConfig.private_key_password` is set).
 - `mods-rest-password`, `database-password` — when the matching feature is enabled.
@@ -1460,12 +1475,19 @@ not values.
 | `containerSecurityContext.enabled`            | Enabled FreeRADIUS container Security Context                                                                            | `true`                         |
 | `containerSecurityContext.runAsUser`          | Set FreeRADIUS container Security Context runAsUser                                                                      | `101`                          |
 | `containerSecurityContext.runAsNonRoot`       | Set FreeRADIUS container Security Context runAsNonRoot                                                                   | `true`                         |
-| `tls.enabled`                                 | Enable RADSEC (RADIUS over TLS, TCP/2083) — RADSEC listener + chart-managed `home_server radsec` loopback + matching `home_server_pool radsec` / `realm radsec`. | `false`                        |
+| `tls.enabled`                                 | Enable RADSEC (RADIUS over TLS, TCP/2083) — RADSEC listener + chart-managed `home_server radsec` loopback + matching `home_server_pool radsec` / `realm radsec` (see `sites.radsec.loopback.enabled`). | `false`                        |
 | `tls.autoGenerated`                           | **DEPRECATED — no longer consulted; removal in next major.** TLS auto-generation is now implicit when `tls.enabled` is set and no `tls.certificatesSecret` is supplied. | `false`                        |
 | `tls.certificatesSecret`                      | Name of an existing Secret containing the RADSEC certificate material (`tls.crt`, `tls.key`, `ca.crt`). When set, opts out of chart-managed generation. | `""`                           |
 | `tls.certFilename`                            | Certificate filename inside `tls.certificatesSecret`                                                                     | `""`                           |
 | `tls.certKeyFilename`                         | Certificate key filename inside `tls.certificatesSecret`                                                                 | `""`                           |
 | `tls.certCAFilename`                          | CA Certificate filename inside `tls.certificatesSecret`                                                                  | `""`                           |
+| `tls.certificate.dnsNames` | Names NASes connect to and check on the RADSEC certificate; the first is the common name. The chart adds its Service names and `gateway.hostnames` | `[]` |
+| `tls.certificate.duration` | Validity of the cert-manager RADSEC certificate (cert-manager's default when empty) | `""` |
+| `tls.certificate.renewBefore` | Renew it this far before expiry (cert-manager's default when empty) | `""` |
+| `tls.certificate.usages` | Key usages; empty is cert-manager's default. If set, list `client auth` too while the loopback is on | `[]` |
+| `tls.certificate.privateKey.algorithm` | `ECDSA`, `RSA` or `Ed25519` | `ECDSA` |
+| `tls.certificate.privateKey.size` | Key size; empty is 256 for ECDSA and 2048 for RSA | `""` |
+| `tls.certificate.privateKey.rotationPolicy` | `Always` (new key on renewal) or `Never` | `Always` |
 | `configurations`                              | Inline override for the FreeRADIUS `radiusd.conf` body (run through `tplvalues.render`). When set, replaces the chart-managed body in `templates/configmaps/configuration.yaml`. Leave empty to use the chart-managed default. | `""`                           |
 | `configurationsConfigMap`                     | Name of an externally-managed ConfigMap supplying `radiusd.conf` (must contain a `radiusd.conf` key). When set, skips both the chart-managed body and `configurations` — the Deployment mounts this resource at `/etc/freeradius/radiusd.conf`. Evaluated as a template. | `""`                           |
 | `initdbScripts`                               | Specify dictionary of scripts to be run at first boot                                                                    | `{}`                           |
@@ -1609,7 +1631,7 @@ Inline definitions of FreeRADIUS proxy targets (`home_server`), pools, and realm
 | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- | ----------------- |
 | `homeServers`                              | Inline `home_server` entries. Per-entry fields use snake_case mirroring FreeRADIUS native `home_server { }` directives (`name`, `type`, `ipaddr`, `port`, `secret`, `proto`, `response_window`, `zombie_period`, `revive_interval`, `status_check`, `check_interval`, `num_answers_to_alive`). See `values.yaml` for the full per-entry schema. | `[]` |
 | `homeServerPools`                          | Inline `home_server_pool` entries. Per-entry: `name`, `type`, `home_servers` (list of `home_server` name references), optional `virtual_server`, `fallback`. | `[]` |
-| `realms`                                   | Inline `realm` entries. Per-entry: `name`, new-style proxy via `auth_pool` / `acct_pool` / `coa_pool`, old-style proxy via `authhost` / `accthost` / `secret`, optional `nostrip` flag, optional local `virtual_server`. `realm LOCAL { }` is chart-managed (emitted unconditionally unless overridden by a user `name: LOCAL` entry); when `tls.enabled` the chart also emits `realm radsec { auth_pool = radsec }` plus the matching `home_server radsec` and `home_server_pool radsec` loopback definitions. | `[]` |
+| `realms`                                   | Inline `realm` entries. Per-entry: `name`, new-style proxy via `auth_pool` / `acct_pool` / `coa_pool`, old-style proxy via `authhost` / `accthost` / `secret`, optional `nostrip` flag, optional local `virtual_server`. `realm LOCAL { }` is chart-managed (emitted unconditionally unless overridden by a user `name: LOCAL` entry); when `tls.enabled` (and `sites.radsec.loopback.enabled`, the default) the chart also emits `realm radsec { auth_pool = radsec }` plus the matching `home_server radsec` and `home_server_pool radsec` loopback definitions. | `[]` |
 | `createDefaultInstance.realm`              | Emit a chart-managed `realm DEFAULT { auth_pool = <fullname>_auth_pool; acct_pool = <fullname>_acct_pool }` block referencing the auto-gen pools. No-op outside `kind: StatefulSet`. | `false` |
 | `createDefaultInstance.homeServer`         | Emit one `home_server <fullname>_<ord>_auth` and one `<fullname>_<ord>_acct` per StatefulSet replica, each targeting the matching per-pod Service (`<fullname>-<ord>.<ns>.svc`). `secret` is rendered as literal `$ENV{FREERADIUS_DEFAULT_INSTANCE_SECRET}` — wire the env var yourself via `extraEnvVarsSecret`. No-op outside `kind: StatefulSet`. | `false` |
 | `createDefaultInstance.homeServerPool`     | Emit `home_server_pool <fullname>_auth_pool` and `<fullname>_acct_pool` (each `type = load-balance`) listing the per-pod home_servers. No-op outside `kind: StatefulSet`. | `false` |
@@ -1639,8 +1661,10 @@ Inline definitions of FreeRADIUS proxy targets (`home_server`), pools, and realm
 | `sites.radsec.listen.check_client_connections` | Validate the client TCP/TLS handshake up front and reject unauthorised peers before parsing RADIUS    | `false`     |
 | `sites.radsec.tls.cipher_list`               | OpenSSL cipher string for the radsec listener `tls { cipher_list = ... }` and the chart-managed `home_server radsec` loopback (`DEFAULT` keeps the image default) | `DEFAULT` |
 | `sites.radsec.tls.private_key_password`      | Password for the RADSEC private key when it is password-protected. Auto-generated into the chart credentials Secret (`sites-radsec-privkey-password`) when left empty; the env-var (`FREERADIUS_SITES_RADSEC_PRIVKEY_PASSWORD`) is wired only when this value is set. | `""` |
+| `sites.radsec.tls.ca_path`                   | Directory of hashed CA certificates trusted, besides `ca.crt`, to sign NAS client certificates (left out when empty) | `""` |
+| `sites.radsec.loopback.enabled`              | Render the self-proxy: `client 127.0.0.1`, `home_server radsec`, `home_server_pool radsec`, `realm radsec` and `clients-radsec-secret` | `true` |
 | `sites.radsec.radsecSecret`                  | RADIUS shared secret for the chart-managed loopback `client 127.0.0.1` (auto-generated when empty)     | `""`        |
-| `sites.radsec.clients`                       | Additional external RADSEC peers (NASes, WiFi controllers, switches) authorised to connect on port `containerPorts.radsec`. Each entry renders a `client <name> { }` block inside the existing `clients radsec { }` group alongside the chart-managed loopback. Per-entry fields use snake_case (`name`, `ipaddr`, `ipv6addr`, `secret`, `require_message_authenticator`, `nas_type`, `virtual_server`). | `[]` |
+| `sites.radsec.clients`                       | Additional external RADSEC peers (NASes, WiFi controllers, switches) authorised to connect on port `containerPorts.radsec`. Each entry renders a `client <name> { }` block inside the existing `clients radsec { }` group alongside the chart-managed loopback (unless `sites.radsec.loopback.enabled: false`). Per-entry fields use snake_case (`name`, `ipaddr`, `ipv6addr`, `secret`, `require_message_authenticator`, `nas_type`, `virtual_server`). | `[]` |
 | `sites.radsec.existingConfigMap`             | BYO ConfigMap (key `radsec`) mounted at `sites-enabled/radsec`; skips chart rendering                  | `""`        |
 
 
