@@ -70,3 +70,15 @@ tests:
       modules.cache.max_entries: "lots"
     asserts:
       - failedTemplate: {}
+
+  - it: rejects an unknown security.requireMessageAuthenticator value
+    set:
+      security.requireMessageAuthenticator: "maybe"
+    asserts:
+      - failedTemplate: {}
+
+  - it: rejects a boolean security.limitProxyState
+    set:
+      security.limitProxyState: true
+    asserts:
+      - failedTemplate: {}

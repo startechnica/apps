@@ -149,26 +149,22 @@ Usage:
   {{- end }}
 {{- end }}
 {{- /*
-Status port is published whenever `sites.status.enabled` is true so the standalone
-metrics exporter Deployment can reach it through the cluster Service. The
-NetworkPolicy locks down who can hit it.
+The status port is deliberately NOT in this list: these Services can be
+NodePort or LoadBalancer, and the status site accepts its exporter client from
+any address. The exporter reaches it through the ClusterIP-only
+`<fullname>-status` Service (`templates/metrics/Service-status.yaml`).
 */ -}}
-{{- if $ctx.Values.sites.status.enabled }}
-- name: udp-status
-  port: {{ $ctx.Values.service.ports.status }}
-  protocol: UDP
-  targetPort: {{ $ctx.Values.containerPorts.status }}
-  {{- if $suppressNodePorts }}
-  nodePort: null
-  {{- else if (and (or (eq $ctx.Values.service.type "NodePort") (eq $ctx.Values.service.type "LoadBalancer")) $ctx.Values.service.nodePorts.status) }}
-  nodePort: {{ $ctx.Values.service.nodePorts.status }}
-  {{- else if eq $ctx.Values.service.type "ClusterIP" }}
-  nodePort: null
-  {{- end }}
-{{- end }}
 {{- if $ctx.Values.service.extraPorts }}
 {{ include "st-common.tplvalues.render" (dict "value" $ctx.Values.service.extraPorts "context" $ctx) | trim }}
 {{- end }}
+{{- end -}}
+
+{{/*
+In-cluster Service the metrics exporter reaches the `status` virtual server
+through (`templates/metrics/Service-status.yaml`).
+*/}}
+{{- define "freeradius.status.serviceName" -}}
+{{- printf "%s-status" (include "st-common.names.fullname" .) | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
 
 {{/*

@@ -4,7 +4,7 @@ SPDX-License-Identifier: APACHE-2.0
 */}}
 
 {{- if .Values.metrics.enabled }}
-{{- $svc := include "st-common.names.fullname" . -}}
+{{- $svc := include "freeradius.status.serviceName" . -}}
 {{- $svcNs := include "st-common.names.namespace" . -}}
 {{- $clusterDomain := .Values.clusterDomain -}}
 {{- $radiusHost := printf "%s.%s.svc.%s" $svc $svcNs $clusterDomain -}}

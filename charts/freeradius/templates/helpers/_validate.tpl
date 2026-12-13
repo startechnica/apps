@@ -22,6 +22,8 @@ install path, so a `fail` here aborts the operation).
 {{- $messages = append $messages (include "freeradius.validate.sql.backend" .) -}}
 {{- $messages = append $messages (include "freeradius.validate.rest" .) -}}
 {{- $messages = append $messages (include "freeradius.validate.eap" .) -}}
+{{- $messages = append $messages (include "freeradius.validate.eapInstances" .) -}}
+{{- $messages = append $messages (include "freeradius.validate.disabledModules" .) -}}
 {{- $messages = append $messages (include "freeradius.validate.cache" .) -}}
 {{- $messages = append $messages (include "freeradius.validate.tlsCache" .) -}}
 {{- $messages = append $messages (include "freeradius.validate.cacheInstances" .) -}}
@@ -230,10 +232,11 @@ cert-manager when its API is present, otherwise via the shared genCA path) —
 {{- $outer := list -}}
 {{- if has "tls" $methods -}}{{- $outer = append $outer "tls" -}}{{- end -}}
 {{- if has "ttls" $methods -}}{{- $outer = append $outer "ttls" -}}{{- end -}}
+{{- if has "peap" $methods -}}{{- $outer = append $outer "peap" -}}{{- end -}}
 {{- if eq (len $outer) 0 -}}
 freeradius: modules.eap.methods
     `modules.eap.enabled: true` but no outer EAP method is enabled. Add at least
-    one of `tls` / `ttls` to `modules.eap.methods`.
+    one of `tls` / `ttls` / `peap` to `modules.eap.methods`.
 {{- else if not (has $type $outer) -}}
 freeradius: modules.eap.default_eap_type
     `modules.eap.default_eap_type: {{ $type }}` must be one of the enabled outer
@@ -241,6 +244,89 @@ freeradius: modules.eap.default_eap_type
     method to `modules.eap.methods`.
 {{- end -}}
 {{- end -}}
+{{- end -}}
+
+{{/*
+Validation message: extra EAP modules (`modules.eap.instances`).
+
+Rejects, for each instance:
+  - a name that is not `^[a-z][a-z0-9_-]*$` (it is the module name and its
+    file name in mods-enabled),
+  - a name the chart or `extraModules` already mounts, or one listed in
+    `disabledModules`,
+  - no `methods`, or a TLS-based method (`tls` / `ttls` / `peap` / `fast`):
+    those need the main module's `tls-config`,
+  - a `default_eap_type` that is not one of its `methods`.
+*/}}
+{{- define "freeradius.validate.eapInstances" -}}
+{{- if .Values.modules.eap.enabled -}}
+{{- $reserved := list "sql" "rest" "json" "eap" "pam" "pap" "redis" "cache" -}}
+{{- range .Values.extraModules -}}{{- $reserved = append $reserved .name -}}{{- end -}}
+{{- $disabled := default list .Values.disabledModules -}}
+{{- $msgs := list -}}
+{{- range $name, $cfg := .Values.modules.eap.instances -}}
+{{- $cfg = default dict $cfg -}}
+{{- $key := printf "freeradius: modules.eap.instances.%s\n    " $name -}}
+{{- if not (regexMatch "^[a-z][a-z0-9_-]*$" $name) -}}
+{{- $msgs = append $msgs (printf "%sThe name must match ^[a-z][a-z0-9_-]*$: it is the module name and its file name in mods-enabled." $key) -}}
+{{- end -}}
+{{- if has $name $reserved -}}
+{{- $msgs = append $msgs (printf "%s`%s` is already a module file that the chart or `extraModules` mounts. Pick another name." $key $name) -}}
+{{- end -}}
+{{- if has $name $disabled -}}
+{{- $msgs = append $msgs (printf "%s`%s` is also listed in `disabledModules`." $key $name) -}}
+{{- end -}}
+{{- $methods := default list $cfg.methods -}}
+{{- if not $methods -}}
+{{- $msgs = append $msgs (printf "%s`methods` is required: list the inner EAP methods this module runs (for example `mschapv2`)." $key) -}}
+{{- else -}}
+{{- range $m := list "tls" "ttls" "peap" "fast" -}}
+{{- if has $m $methods -}}
+{{- $msgs = append $msgs (printf "%sMethod `%s` needs a TLS configuration, which only the main `modules.eap` module has. Extra EAP modules run inner methods only." $key $m) -}}
+{{- end -}}
+{{- end -}}
+{{- if not (has $cfg.default_eap_type $methods) -}}
+{{- $msgs = append $msgs (printf "%s`default_eap_type` must be one of its `methods` (%s)." $key (join ", " $methods)) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- join "\n" $msgs -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Validation message: `disabledModules`.
+
+Rejects:
+  - a name that is not a module file name (`^[a-z0-9][a-z0-9_.-]*$`),
+  - a name listed twice,
+  - a module the chart already mounts a file for: an enabled
+    `modules.<name>`, an `extraModules` entry or a `modules.eap.instances`
+    name. Two files cannot be mounted at the same path.
+*/}}
+{{- define "freeradius.validate.disabledModules" -}}
+{{- $mounted := list -}}
+{{- range $m := list "sql" "rest" "json" "eap" "pam" "pap" "redis" -}}
+{{- if (index $.Values.modules $m).enabled -}}{{- $mounted = append $mounted $m -}}{{- end -}}
+{{- end -}}
+{{- if or .Values.modules.cache.enabled .Values.sites.tlsCache.enabled .Values.modules.cache.instances -}}{{- $mounted = append $mounted "cache" -}}{{- end -}}
+{{- range .Values.extraModules -}}{{- $mounted = append $mounted .name -}}{{- end -}}
+{{- if .Values.modules.eap.enabled -}}
+{{- range $name, $_ := .Values.modules.eap.instances -}}{{- $mounted = append $mounted $name -}}{{- end -}}
+{{- end -}}
+{{- $names := default list .Values.disabledModules -}}
+{{- $msgs := list -}}
+{{- range $name := $names -}}
+{{- if not (regexMatch "^[a-z0-9][a-z0-9_.-]*$" (toString $name)) -}}
+{{- $msgs = append $msgs (printf "freeradius: disabledModules\n    `%v` is not a module file name (^[a-z0-9][a-z0-9_.-]*$)." $name) -}}
+{{- else if has $name $mounted -}}
+{{- $msgs = append $msgs (printf "freeradius: disabledModules\n    The chart already mounts its own `%s` module. Switch it off there (for a `modules.%s`, set `enabled: false` and keep it in `disabledModules`), or drop it from this list." $name $name) -}}
+{{- end -}}
+{{- end -}}
+{{- if ne (len (uniq $names)) (len $names) -}}
+{{- $msgs = append $msgs "freeradius: disabledModules\n    A module is listed more than once." -}}
+{{- end -}}
+{{- join "\n" $msgs -}}
 {{- end -}}
 
 {{/*

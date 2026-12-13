@@ -128,8 +128,24 @@
         "auth_goodpass": {
           "type": "boolean"
         },
+        "suppress_secrets": {
+          "type": "boolean"
+        },
         "msg_denied": {
           "type": "string"
+        }
+      }
+    },
+    "security": {
+      "type": "object",
+      "properties": {
+        "requireMessageAuthenticator": {
+          "type": "string",
+          "enum": ["auto", "yes", "no"]
+        },
+        "limitProxyState": {
+          "type": "string",
+          "enum": ["auto", "yes", "no"]
         }
       }
     },
@@ -611,6 +627,9 @@
                 "type": "string"
               }
             },
+            "instances": {
+              "type": "object"
+            },
             "tls": {
               "type": "object",
               "properties": {
@@ -679,6 +698,55 @@
                 "cert_ca_filename": {
                   "type": "string"
                 },
+                "certificate": {
+                  "type": "object",
+                  "properties": {
+                    "dnsNames": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "duration": {
+                      "type": "string"
+                    },
+                    "renewBefore": {
+                      "type": "string"
+                    },
+                    "usages": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "privateKey": {
+                      "type": "object",
+                      "properties": {
+                        "algorithm": {
+                          "type": "string",
+                          "enum": [
+                            "ECDSA",
+                            "RSA",
+                            "Ed25519"
+                          ]
+                        },
+                        "size": {
+                          "type": [
+                            "string",
+                            "integer"
+                          ]
+                        },
+                        "rotationPolicy": {
+                          "type": "string",
+                          "enum": [
+                            "Always",
+                            "Never"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
                 "private_key_password": {
                   "type": "string"
                 },
@@ -698,6 +766,9 @@
                   "type": "string"
                 },
                 "max_version": {
+                  "type": "string"
+                },
+                "ecdh_curve": {
                   "type": "string"
                 },
                 "cache": {
@@ -1525,6 +1596,12 @@
     "extraModules": {
       "type": "array"
     },
+    "disabledModules": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "extraSites": {
       "type": "array"
     },
@@ -1941,12 +2018,6 @@
                 "integer"
               ]
             },
-            "status": {
-              "type": [
-                "string",
-                "integer"
-              ]
-            },
             "metrics": {
               "type": [
                 "string",
@@ -2309,6 +2380,20 @@
             }
           }
         },
+        "image": {
+          "type": "object",
+          "properties": {
+            "registry": {
+              "type": "string"
+            },
+            "repository": {
+              "type": "string"
+            },
+            "tag": {
+              "type": "string"
+            }
+          }
+        },
         "auth": {
           "type": "object",
           "properties": {
@@ -2347,6 +2432,20 @@
                   "type": "boolean"
                 }
               }
+            }
+          }
+        },
+        "image": {
+          "type": "object",
+          "properties": {
+            "registry": {
+              "type": "string"
+            },
+            "repository": {
+              "type": "string"
+            },
+            "tag": {
+              "type": "string"
             }
           }
         },
@@ -2465,6 +2564,29 @@
               "properties": {
                 "enabled": {
                   "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "metrics": {
+          "type": "object",
+          "properties": {
+            "extraArgs": {
+              "type": "object",
+              "properties": {}
+            },
+            "image": {
+              "type": "object",
+              "properties": {
+                "registry": {
+                  "type": "string"
+                },
+                "repository": {
+                  "type": "string"
+                },
+                "tag": {
+                  "type": "string"
                 }
               }
             }

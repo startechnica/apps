@@ -9,6 +9,13 @@ SPDX-License-Identifier: APACHE-2.0
 {{- $clusterDomain := .Values.clusterDomain }}
 {{- $fullname := include "st-common.names.fullname" . }}
 {{- $eapAltNames := list (printf "*.%s.%s.svc.%s" $fullname $releaseNamespace $clusterDomain) (printf "%s.%s.svc" $fullname $releaseNamespace) (printf "%s.%s" $fullname $releaseNamespace) $fullname }}
+{{- $cert := .Values.modules.eap.tlsConfig.certificate }}
+{{- $key := default dict $cert.privateKey }}
+{{- $algorithm := default "ECDSA" $key.algorithm }}
+{{- $size := $key.size }}
+{{- if and (not $size) (ne $algorithm "Ed25519") }}
+{{- $size = ternary 2048 256 (eq $algorithm "RSA") }}
+{{- end }}
 apiVersion: {{ $apiVersion }}
 kind: Certificate
 metadata:
@@ -20,19 +27,34 @@ metadata:
   {{- end }}
 spec:
   secretName: {{ include "freeradius.eap.tlsConfig.secretName" . }}
+  {{- if $cert.dnsNames }}
+  {{- /* The names supplicants check: the first is also the common name. */}}
+  commonName: {{ first $cert.dnsNames | quote }}
+  {{- end }}
+  {{- with $cert.duration }}
+  duration: {{ . | quote }}
+  {{- end }}
+  {{- with $cert.renewBefore }}
+  renewBefore: {{ . | quote }}
+  {{- end }}
+  {{- with $cert.usages }}
+  usages: {{- toYaml . | nindent 4 }}
+  {{- end }}
   issuerRef:
     {{- include "freeradius.tls.certManager.issuerRef" . | nindent 4 }}
   privateKey:
-    algorithm: ECDSA
-    rotationPolicy: Always
-    size: 256
+    algorithm: {{ $algorithm }}
+    rotationPolicy: {{ default "Always" $key.rotationPolicy }}
+    {{- if $size }}
+    size: {{ $size }}
+    {{- end }}
   subject:
     organizations:
       - {{ .Release.Name | quote }}
     organizationalUnits:
       - {{ printf "%s-eap" $fullname }}
   dnsNames:
-    {{- range $eapAltNames }}
+    {{- range (default $eapAltNames $cert.dnsNames) }}
     - {{ . | quote }}
     {{- end }}
 {{- end }}

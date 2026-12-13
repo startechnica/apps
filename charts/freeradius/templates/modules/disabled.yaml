@@ -1,0 +1,24 @@
+{{- /*
+(c) 2026 Firmansyah Nainggolan <firmansyah@nainggolan.id>. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
+{{- if .Values.disabledModules }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ printf "%s-%s" (include "st-common.names.fullname" .) "mods-disabled" }}
+  namespace: {{ include "st-common.names.namespace" . | quote }}
+  labels: {{- include "st-common.labels.standard" (dict "customLabels" .Values.commonLabels "context" $) | nindent 4 }}
+    app.kubernetes.io/component: freeradius
+  {{- if .Values.commonAnnotations }}
+  annotations: {{- include "st-common.tplvalues.render" (dict "value" .Values.commonAnnotations "context" $) | nindent 4 }}
+  {{- end }}
+data:
+  {{- /* One empty module file per `disabledModules` entry, mounted over the
+         image's mods-enabled/<name> (subPath) so FreeRADIUS does not load it. */}}
+  {{- range .Values.disabledModules }}
+  {{ . | quote }}: |
+    # {{ . }} is switched off by the chart (disabledModules).
+  {{- end }}
+{{- end }}

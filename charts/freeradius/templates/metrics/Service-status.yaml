@@ -1,0 +1,31 @@
+{{- /*
+(c) 2026 Firmansyah Nainggolan <firmansyah@nainggolan.id>. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+
+The `status` virtual server's port, for the metrics exporter only. Always
+ClusterIP, whatever `service.type` is, so the port never leaves the cluster;
+the main Service does not publish it.
+*/}}
+
+{{- if and .Values.metrics.enabled .Values.sites.status.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "freeradius.status.serviceName" . }}
+  namespace: {{ include "st-common.names.namespace" . | quote }}
+  labels: {{- include "st-common.labels.standard" (dict "customLabels" .Values.commonLabels "context" $) | nindent 4 }}
+    app.kubernetes.io/component: freeradius
+  {{- if .Values.commonAnnotations }}
+  annotations: {{- include "st-common.tplvalues.render" (dict "value" .Values.commonAnnotations "context" $) | nindent 4 }}
+  {{- end }}
+spec:
+  type: ClusterIP
+  ipFamilyPolicy: {{ .Values.service.ipFamilyPolicy }}
+  ports:
+    - name: udp-status
+      port: {{ .Values.service.ports.status }}
+      protocol: UDP
+      targetPort: {{ .Values.containerPorts.status }}
+  selector: {{- include "st-common.labels.matchLabels" (dict "customLabels" .Values.commonLabels "context" $) | nindent 4 }}
+    app.kubernetes.io/component: freeradius
+{{- end }}

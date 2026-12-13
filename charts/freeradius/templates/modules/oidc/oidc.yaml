@@ -51,7 +51,7 @@ metadata:
 data:
   {{ $modKey }}: |
     ## rlm_python3 instance running the OIDC authenticator/mapper for `{{ $name }}`.
-    ## Bundled in the default `freeradius/freeradius-server:3.2.8` image.
+    ## Bundled in the default `freeradius/freeradius-server:3.2.11` image.
     ## The Python module file is `{{ $scriptKey }}` (mounted under
     ## `python_path`) — a per-instance wrapper with config baked in by
     ## Helm that delegates to the shared `oidc_common.py` library.

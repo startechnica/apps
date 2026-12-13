@@ -1,0 +1,52 @@
+suite: default images (Bitnami images moved to bitnamilegacy)
+release:
+  name: my-radius
+  namespace: radius
+tests:
+  - it: db-bootstrap uses the MariaDB client image for the mysql dialect
+    templates:
+      - templates/Application.yaml
+    set:
+      modules.sql.enabled: true
+      modules.sql.dialect: mysql
+      externalDatabase.host: db.example.com
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[?(@.name == "db-bootstrap")].image
+          value: docker.io/bitnamilegacy/mariadb:11.4.7-debian-12-r2
+
+  - it: db-bootstrap uses the PostgreSQL client image for the postgresql dialect
+    templates:
+      - templates/Application.yaml
+    set:
+      modules.sql.enabled: true
+      modules.sql.dialect: postgresql
+      externalDatabase.host: db.example.com
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[?(@.name == "db-bootstrap")].image
+          value: docker.io/bitnamilegacy/postgresql:17.6.0-debian-12-r4
+
+  - it: a db-bootstrap image override still wins field by field
+    templates:
+      - templates/Application.yaml
+    set:
+      modules.sql.enabled: true
+      modules.sql.dialect: postgresql
+      externalDatabase.host: db.example.com
+      bootstrap.database.image.registry: registry.example.com
+      bootstrap.database.image.tag: "18"
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[?(@.name == "db-bootstrap")].image
+          value: registry.example.com/bitnamilegacy/postgresql:18
+
+  - it: the volume-permissions init container uses the bitnamilegacy os-shell image
+    templates:
+      - templates/Application.yaml
+    set:
+      persistence.enabled: true
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[?(@.name == "volume-permissions")].image
+          value: docker.io/bitnamilegacy/os-shell:12-debian-12-r51

@@ -103,7 +103,7 @@ diagnosticMode:
 image:
   registry: docker.io
   repository: freeradius/freeradius-server
-  tag: "3.2.8"
+  tag: "3.2.11"
   ## Specify a imagePullPolicy
   ## Defaults to 'Always' if image tag is 'latest', else set to 'IfNotPresent'
   ## ref: https://kubernetes.io/docs/user-guide/images/#pre-pulling-images
@@ -137,6 +137,7 @@ image:
 ## @param logging.auth Log every Access-Accept / Access-Reject result.
 ## @param logging.auth_badpass Log the offered password when authentication is rejected. Requires `auth: true`. Off by default — secrets in logs are a footgun.
 ## @param logging.auth_goodpass Log the offered password when authentication succeeds. Requires `auth: true`. Off by default — secrets in logs are a footgun.
+## @param logging.suppress_secrets Replace secrets (passwords, MS-CHAP values, keys) in debug output and logs with `<<< secret >>>`. On by default, as in FreeRADIUS 3.2.9 and later. Debug level 3 (`-X`) and higher ignores it.
 ## @param logging.msg_denied Reply message returned when the user exceeds the Simultaneous-Use limit. Rendered as a quoted string.
 ##
 logging:
@@ -148,7 +149,15 @@ logging:
   auth: false
   auth_badpass: false
   auth_goodpass: false
+  suppress_secrets: true
   msg_denied: "You are already logged in - access denied"
+
+## @param security.requireMessageAuthenticator `require_message_authenticator` in radiusd.conf's `security` section: `auto`, `yes` or `no`. `auto` lets the first packet from a client that carries a Message-Authenticator switch the requirement on for it, and on a client open to the internet it can as easily be switched off; set `no` (or `yes`) explicitly there.
+## @param security.limitProxyState `limit_proxy_state` in radiusd.conf's `security` section: `auto`, `yes` or `no`. `yes` refuses an Access-Request that carries Proxy-State and no Message-Authenticator, for NASes that never proxy.
+##
+security:
+  requireMessageAuthenticator: auto
+  limitProxyState: auto
 
 configurations: ""
 
@@ -623,7 +632,7 @@ modules:
     ## @param modules.eap.existingConfigMap Mount an existing ConfigMap (must contain an `eap` key with the module config) at `mods-enabled/eap` instead of the chart-rendered one; the chart then skips rendering its own.
     ##
     existingConfigMap: ""
-    ## @param modules.eap.default_eap_type Outer EAP method offered when the peer doesn't request a specific one. Must be one of the enabled outer methods (`tls`, `ttls`) listed in `methods`.
+    ## @param modules.eap.default_eap_type Outer EAP method offered when the peer doesn't request a specific one. Must be one of the enabled outer methods (`tls`, `ttls`, `peap`) listed in `methods`.
     ##
     default_eap_type: ttls
     ## @param modules.eap.timer_expire Seconds an EAP session may sit idle before it is expired.
@@ -635,7 +644,7 @@ modules:
     ignore_unknown_eap_types: false
     cisco_accounting_username_bug: false
     max_sessions: "${max_requests}"
-    ## @param modules.eap.methods [array] EAP methods to render, each as its own block. Outer methods (`tls`, `ttls`)
+    ## @param modules.eap.methods [array] EAP methods to render, each as its own block. Outer methods (`tls`, `ttls`, `peap`)
     ##   reference the shared `tlsConfig`; inner methods (`mschapv2`, `md5`, `pap`) render as empty blocks for use inside the TTLS tunnel (selected via `ttls.default_eap_type`). Remove a method to disable it — e.g. drop `md5` (EAP-MD5 is legacy/insecure).
     ##
     methods:
@@ -644,6 +653,14 @@ modules:
       - peap
       - mschapv2
       - md5
+    ## @param modules.eap.instances Extra EAP modules, each rendered as `eap <name> { }` at `mods-enabled/<name>` and called by that name from a virtual server: for example PEAP's inner EAP-MSCHAPv2 in an inner-tunnel site. Each entry takes `methods` (required; inner methods only, since `tls`, `ttls`, `peap` and `fast` need the main module's TLS settings), `default_eap_type` (required, one of `methods`), optional `timer_expire`, `ignore_unknown_eap_types`, `cisco_accounting_username_bug` and `max_sessions` (each defaults to the main module's value), and an optional config map per method, rendered like `modules.eap.<method>`. Needs `modules.eap.enabled`.
+    ## instances:
+    ##   inner-eap:
+    ##     default_eap_type: mschapv2
+    ##     methods:
+    ##       - mschapv2
+    ##
+    instances: {}
 
     ## Per-method config. Which methods are rendered is controlled by `methods`
     ## above. Each method's config map (`modules.eap.<method>`) becomes the body
@@ -698,12 +715,20 @@ modules:
     ## @param modules.eap.tlsConfig.cert_filename Override filename of the leaf certificate inside the mounted Secret.
     ## @param modules.eap.tlsConfig.cert_key_filename Override filename of the leaf key inside the mounted Secret.
     ## @param modules.eap.tlsConfig.cert_ca_filename Override filename of the CA certificate inside the mounted Secret.
+    ## @param modules.eap.tlsConfig.certificate.dnsNames [array] Names of the EAP server certificate the chart issues through cert-manager (when `certificates_secret` is empty). Supplicants check the Wi-Fi profile's server name against them; the first is also the common name. Empty uses in-cluster names (`<fullname>.<namespace>.svc` and so on), which no supplicant checks.
+    ## @param modules.eap.tlsConfig.certificate.duration Validity of the EAP server certificate (cert-manager's default, 90 days, when empty).
+    ## @param modules.eap.tlsConfig.certificate.renewBefore Renew it this far before expiry (cert-manager's default when empty).
+    ## @param modules.eap.tlsConfig.certificate.usages [array] Key usages. `server auth` is required by Windows supplicants for PEAP and EAP-TTLS.
+    ## @param modules.eap.tlsConfig.certificate.privateKey.algorithm Key algorithm: `ECDSA`, `RSA` or `Ed25519`. Some older supplicants only accept RSA.
+    ## @param modules.eap.tlsConfig.certificate.privateKey.size Key size. Empty means 256 for ECDSA and 2048 for RSA (Ed25519 has none).
+    ## @param modules.eap.tlsConfig.certificate.privateKey.rotationPolicy `Always` makes a new key on every renewal; `Never` keeps it.
     ## @param modules.eap.tlsConfig.private_key_password Password for the EAP leaf key when it is password-protected. Auto-generated into the chart credentials Secret (`mods-eap-tls-privkey-password`) when empty.
     ## @param modules.eap.tlsConfig.random_file Source of randomness passed to the TLS engine (`random_file`).
     ## @param modules.eap.tlsConfig.cipher_list [array] OpenSSL cipher tokens, joined with `:` and rendered into `cipher_list = <tokens>`. `["DEFAULT"]` keeps the image's compiled-in list; empty / nil falls through to `DEFAULT`. Multi-token example: `["HIGH", "!aNULL", "!MD5"]` → `HIGH:!aNULL:!MD5`.
     ## @param modules.eap.tlsConfig.cipher_server_preference Honour the server's cipher order over the client's (`cipher_server_preference`).
     ## @param modules.eap.tlsConfig.min_version Minimum TLS protocol version offered (`tls_min_version`).
     ## @param modules.eap.tlsConfig.max_version Maximum TLS protocol version offered (`tls_max_version`).
+    ## @param modules.eap.tlsConfig.ecdh_curve Curves for ECDH key exchange (`ecdh_curve`): one name, a `:`-separated list, or empty to let OpenSSL choose, as in the stock EAP module. Without the line FreeRADIUS uses only `prime256v1`.
     ##
     tlsConfig:
       name: tls-common
@@ -712,6 +737,21 @@ modules:
       cert_filename: ""
       cert_key_filename: ""
       cert_ca_filename: ""
+      ## The EAP server certificate the chart issues through cert-manager, signed
+      ## by `tls.certManager.issuerRef` (or the chart's own CA when that is empty).
+      ##
+      certificate:
+        dnsNames: []
+        duration: ""
+        renewBefore: ""
+        usages:
+          - digital signature
+          - key encipherment
+          - server auth
+        privateKey:
+          algorithm: ECDSA
+          size: ""
+          rotationPolicy: Always
       private_key_password: ""
       random_file: /dev/urandom
       cipher_list:
@@ -719,6 +759,7 @@ modules:
       cipher_server_preference: false
       min_version: "1.2"
       max_version: "1.3"
+      ecdh_curve: ""
       ## @param modules.eap.tlsConfig.cache.enable Enable the EAP TLS session cache (`cache { enable }`). Use `"yes"`/`"no"` (quoted, rendered verbatim). Overridden to `yes` when `sites.tlsCache.enabled` (the chart auto-wires that path).
       ## EAP TLS session cache — OpenSSL session resumption for EAP-TLS / PEAP /
       ## TTLS (distinct from `rlm_cache` / `modules.cache`). Enabling lets a
@@ -1466,6 +1507,11 @@ extraVolumeMounts: []
 ##     key: ldap
 ##
 extraModules: []
+## @param disabledModules [array] Module files in the image's `mods-enabled/` to switch off. Each name gets an empty file mounted over it, so FreeRADIUS does not load that module (for example `echo`, whose expansion runs a program). This differs from `modules.<name>.enabled: false`, which only stops the chart mounting its own file and leaves the image's stock module loaded. A virtual server that still calls a switched-off module stops FreeRADIUS from starting; the chart's `default` site calls `pap`, `chap`, `mschap` and `digest`. A name the chart mounts itself (an enabled `modules.<name>`, an `extraModules` entry or a `modules.eap.instances` name) is rejected.
+## disabledModules:
+##   - echo
+##
+disabledModules: []
 ## @param extraSites [array] Mount additional FreeRADIUS virtual-server (site) files from ConfigMaps you provide (projected into the shared sites volume; the chart does NOT render the content). Each entry: `name` is the on-disk filename at `sites-enabled/<name>` (valid DNS-1123 label, no collision with built-in volume names); `existingConfigMap` is the ConfigMap to mount; `key` is the data key within it (defaults to `name`).
 ## extraSites:
 ##   - name: my-vhost
@@ -1541,12 +1587,13 @@ persistence:
 ## `metrics.enabled: true` the chart renders the exporter as a **separate
 ## Deployment** (`templates/metrics/Deployment.yaml`) — NOT a sidecar on the
 ## FreeRADIUS pod. The exporter pod talks to the FreeRADIUS `status` virtual
-## server over the in-cluster Service, then exposes Prometheus metrics on
+## server over its own ClusterIP Service (`<release>-freeradius-status`), then exposes Prometheus metrics on
 ## its own Service (`<release>-freeradius-metrics`) at `service.ports.metrics`.
 ##
-## **Requires `sites.status.enabled: true`** AND `status` reachable on
-## the Service (the chart's defaults handle both: `sites.status.listen`
-## defaults to `0.0.0.0` and `service.ports.status` is auto-published).
+## **Requires `sites.status.enabled: true`** (the default). The chart renders
+## `<release>-freeradius-status`, a ClusterIP Service carrying only the status
+## port, for the exporter. The main Service never publishes the status port,
+## so it stays inside the cluster even with `service.type: LoadBalancer`.
 ##
 ## ServiceMonitor / PrometheusRule are only rendered when both `metrics.enabled`
 ## and the matching sub-block flag are true (and the Prometheus Operator CRDs
@@ -1847,7 +1894,7 @@ service:
   ## @param service.ports.acct FreeRADIUS Accounting service port (UDP)
   ## @param service.ports.coa FreeRADIUS CoA service port (UDP)
   ## @param service.ports.radsec FreeRADIUS RADSEC service port (TCP, TLS)
-  ## @param service.ports.status FreeRADIUS Status service port (UDP). Only published when the metrics exporter Deployment needs to reach it (`metrics.enabled: true`); restrict external access via NetworkPolicy.
+  ## @param service.ports.status FreeRADIUS Status service port (UDP). Published only on the ClusterIP `<fullname>-status` Service, rendered with `metrics.enabled: true` for the exporter; never on the main or per-pod Services.
   ## @param service.ports.metrics Prometheus exporter service port (TCP). Published on the standalone exporter Service (`<fullname>-metrics`), NOT the main FreeRADIUS Service.
   ##
   ports:
@@ -1861,7 +1908,6 @@ service:
   ## @param service.nodePorts.acct NodePort for the Accounting port
   ## @param service.nodePorts.coa NodePort for the CoA port
   ## @param service.nodePorts.radsec NodePort for the RADSEC port
-  ## @param service.nodePorts.status NodePort for the Status port (rarely needed — exporter reaches the status site through the in-cluster Service)
   ## @param service.nodePorts.metrics NodePort for the exporter Service (when `metrics.service.type` is `NodePort` or `LoadBalancer`)
   ##
   nodePorts:
@@ -1869,7 +1915,6 @@ service:
     acct: ""
     coa: ""
     radsec: ""
-    status: ""
     metrics: ""
   ## @param service.clusterIP FreeRADIUS Kubernetes service clusterIP IP
   ##
@@ -2294,12 +2339,23 @@ gateway:
 ## @param mariadb.auth.database Name for a custom database to create
 ## @param mariadb.auth.existingSecret Name of existing secret to use for MariaDB credentials
 ## @param mariadb.architecture MariaDB architecture (`standalone` or `replication`)
+## @param mariadb.image.registry MariaDB image registry
+## @param mariadb.image.repository MariaDB image repository
+## @param mariadb.image.tag MariaDB image tag
+##
+## Bitnami no longer publishes these images on Docker Hub or public ECR. The
+## defaults use `bitnamilegacy`, Bitnami's frozen copy: it still pulls but gets
+## no updates, so treat it as a stopgap and point at your own mirror when you can.
 ##
 mariadb:
   enabled: false
   global:
     security:
       allowInsecureImages: true
+  image:
+    registry: docker.io
+    repository: bitnamilegacy/mariadb
+    tag: 11.4.7-debian-12-r2
   auth:
     username: freeradius_user
     password: ""
@@ -2316,12 +2372,23 @@ mariadb:
 ## @param postgresql.auth.database Name for a custom database to create
 ## @param postgresql.auth.existingSecret Name of existing secret to use for PostgreSQL credentials. Must contain the key referenced by `postgresql.auth.secretKeys.userPasswordKey` (default `password`).
 ## @param postgresql.architecture PostgreSQL architecture (`standalone` or `replication`)
+## @param postgresql.image.registry PostgreSQL image registry
+## @param postgresql.image.repository PostgreSQL image repository
+## @param postgresql.image.tag PostgreSQL image tag
+##
+## Bitnami no longer publishes these images on Docker Hub or public ECR. The
+## defaults use `bitnamilegacy`, Bitnami's frozen copy: it still pulls but gets
+## no updates, so treat it as a stopgap and point at your own mirror when you can.
 ##
 postgresql:
   enabled: false
   global:
     security:
       allowInsecureImages: true
+  image:
+    registry: docker.io
+    repository: bitnamilegacy/postgresql
+    tag: 17.6.0-debian-12-r4
   auth:
     username: freeradius_user
     password: ""
@@ -2372,9 +2439,9 @@ redis:
     security:
       allowInsecureImages: true
   image:
-    registry: public.ecr.aws
-    repository: bitnami/redis
-    tag: 8.6.2
+    registry: ghcr.io
+    repository: firmansyahn/containers/redis
+    tag: 8.10.2
   architecture: standalone
   auth:
     enabled: true
@@ -2393,6 +2460,16 @@ redis:
   ##
   metrics:
     extraArgs: {}
+    ## @param redis.metrics.image.registry Redis exporter image registry (used with `redis.metrics.enabled`)
+    ## @param redis.metrics.image.repository Redis exporter image repository
+    ## @param redis.metrics.image.tag Redis exporter image tag, pinned (the subchart's default is `latest`)
+    ##
+    ## `bitnamilegacy` is Bitnami's frozen copy; see the note on `mariadb` above.
+    ##
+    image:
+      registry: docker.io
+      repository: bitnamilegacy/redis-exporter
+      tag: 1.76.0-debian-12-r0
 
 ## Database bootstrap. Loads the rlm_sql schema (`files/schema/<dialect>.sql`)
 ## into the configured database via an init container on the FreeRADIUS pod
@@ -2416,8 +2493,11 @@ bootstrap:
     ## Init container image used to apply the bundled `files/schema/<dialect>.sql`
     ## into the configured database. Per-dialect canonical defaults live in
     ## the `freeradius.bootstrap.database.image` helper (currently
-    ## `bitnami/mariadb:11` for mysql and `bitnami/postgresql:17` for
-    ## postgresql — each ships the matching CLI). Override field-by-field
+    ## `docker.io/bitnamilegacy/mariadb:11.4.7-debian-12-r2` for mysql and
+    ## `docker.io/bitnamilegacy/postgresql:17.6.0-debian-12-r4` for postgresql,
+    ## the same images as the bundled subcharts; each ships the matching CLI).
+    ## `bitnamilegacy` is Bitnami's frozen copy; see the note on `mariadb`.
+    ## Override field-by-field
     ## below: any non-empty value here wins, empty values fall through to
     ## the dialect default. Use this to switch registries (Bitnami mirror,
     ## ECR, etc.), pin a specific tag, or point at a slimmer image
@@ -2425,8 +2505,8 @@ bootstrap:
     ## entirely so this image is unused in that case.
     ##
     ## @param bootstrap.database.image.registry Image registry (empty = dialect default — `docker.io`)
-    ## @param bootstrap.database.image.repository Image repository (empty = dialect default — `bitnami/mariadb` or `bitnami/postgresql`)
-    ## @param bootstrap.database.image.tag Image tag (empty = dialect default — `11` or `17`)
+    ## @param bootstrap.database.image.repository Image repository (empty = dialect default — `bitnamilegacy/mariadb` or `bitnamilegacy/postgresql`)
+    ## @param bootstrap.database.image.tag Image tag (empty = dialect default — `11.4.7-debian-12-r2` or `17.6.0-debian-12-r4`)
     ## @param bootstrap.database.image.digest Image digest, takes precedence over `tag` when set
     ## @param bootstrap.database.image.pullPolicy Image pull policy
     ## @param bootstrap.database.image.pullSecrets Image pull secrets
@@ -2462,9 +2542,9 @@ bootstrap:
     ## @param bootstrap.volumePermissions.image.pullSecrets Image pull secrets
     ##
     image:
-      registry: public.ecr.aws
-      repository: bitnami/os-shell
-      tag: "12"
+      registry: docker.io
+      repository: bitnamilegacy/os-shell
+      tag: 12-debian-12-r51
       digest: ""
       pullPolicy: IfNotPresent
       pullSecrets: []

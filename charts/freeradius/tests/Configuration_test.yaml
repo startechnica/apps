@@ -1,0 +1,34 @@
+suite: radiusd.conf (security and log settings)
+release:
+  name: my-radius
+  namespace: radius
+templates:
+  - templates/configmaps/configuration.yaml
+tests:
+  - it: leaves the BlastRADIUS settings on auto and hides secrets by default
+    asserts:
+      - matchRegex:
+          path: data["radiusd.conf"]
+          pattern: 'require_message_authenticator = auto'
+      - matchRegex:
+          path: data["radiusd.conf"]
+          pattern: 'limit_proxy_state = auto'
+      - matchRegex:
+          path: data["radiusd.conf"]
+          pattern: 'suppress_secrets = yes'
+
+  - it: renders explicit values
+    set:
+      security.requireMessageAuthenticator: "no"
+      security.limitProxyState: "yes"
+      logging.suppress_secrets: false
+    asserts:
+      - matchRegex:
+          path: data["radiusd.conf"]
+          pattern: 'require_message_authenticator = no'
+      - matchRegex:
+          path: data["radiusd.conf"]
+          pattern: 'limit_proxy_state = yes'
+      - matchRegex:
+          path: data["radiusd.conf"]
+          pattern: 'suppress_secrets = no'

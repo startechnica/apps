@@ -42,6 +42,7 @@ data:
             cipher_server_preference = {{ ternary "yes" "no" .Values.modules.eap.tlsConfig.cipher_server_preference }}
             tls_min_version = "{{ .Values.modules.eap.tlsConfig.min_version }}"
             tls_max_version = "{{ .Values.modules.eap.tlsConfig.max_version }}"
+            ecdh_curve = "{{ .Values.modules.eap.tlsConfig.ecdh_curve }}"
 
             cache {
                 {{- if .Values.sites.tlsCache.enabled }}

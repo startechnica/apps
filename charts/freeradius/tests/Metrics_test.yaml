@@ -75,3 +75,48 @@ tests:
     asserts:
       - isKind:
           of: PrometheusRule
+
+  - it: the status port gets its own ClusterIP Service when metrics.enabled
+    templates:
+      - templates/metrics/Service-status.yaml
+    set:
+      metrics.enabled: true
+      service.type: LoadBalancer
+    asserts:
+      - isKind:
+          of: Service
+      - equal:
+          path: metadata.name
+          value: my-radius-freeradius-status
+      - equal:
+          path: spec.type
+          value: ClusterIP
+      - equal:
+          path: spec.ports
+          value:
+            - name: udp-status
+              port: 18121
+              protocol: UDP
+              targetPort: 18121
+      - equal:
+          path: spec.selector["app.kubernetes.io/component"]
+          value: freeradius
+
+  - it: no status Service without metrics
+    templates:
+      - templates/metrics/Service-status.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: the exporter reaches the status site through the status Service
+    templates:
+      - templates/metrics/Deployment.yaml
+    set:
+      metrics.enabled: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADIUS_HOSTNAME
+            value: my-radius-freeradius-status.radius.svc.cluster.local
