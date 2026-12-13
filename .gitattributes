@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.js text eol=lf
+*.yaml text eol=lf -whitespace
+*.css text eol=lf
