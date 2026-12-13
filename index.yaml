@@ -552,6 +552,89 @@ entries:
   - annotations:
       artifacthub.io/changes: |
         - kind: added
+          description: "`modules.eap.tlsConfig.certificate.*` sets the cert-manager EAP server certificate: `dnsNames`, `duration`, `renewBefore`, `usages` and `privateKey`."
+        - kind: fixed
+          description: "The chart no longer bootstraps its own CA when it issues no certificate (RADSEC and gateway off, EAP Secret supplied)."
+        - kind: fixed
+          description: "The EAP server certificate carries the `server auth` usage that Windows supplicants require; existing ones are reissued once."
+        - kind: security
+          description: "**BREAKING** — the status port is no longer published on the main or per-pod Services, so `service.type: LoadBalancer` / `NodePort` no longer exposes it. The metrics exporter uses the new ClusterIP `<fullname>-status` Service. `service.nodePorts.status` is removed."
+        - kind: added
+          description: "`modules.eap.instances` renders extra EAP modules for inner methods (for example PEAP's inner EAP-MSCHAPv2), each at `mods-enabled/<name>`."
+        - kind: added
+          description: "`disabledModules` switches off modules the image loads by default (for example `echo`) by mounting an empty file over each."
+        - kind: changed
+          description: "The EAP module renders `ecdh_curve` from the new `modules.eap.tlsConfig.ecdh_curve`, default empty (OpenSSL chooses, as in the stock module). It was missing, so FreeRADIUS offered only `prime256v1`."
+        - kind: fixed
+          description: "Bitnami images that no longer pull (MariaDB and PostgreSQL subcharts, the `db-bootstrap` and volume-permissions init containers) now default to `docker.io/bitnamilegacy`, Bitnami's frozen copy. A stopgap until you mirror them."
+        - kind: fixed
+          description: "The Redis exporter image is pinned to `bitnamilegacy/redis-exporter:1.76.0-debian-12-r0` instead of `latest`."
+        - kind: fixed
+          description: "`modules.eap.default_eap_type: peap` is accepted; the check allowed only `tls` and `ttls`."
+        - kind: added
+          description: "`security.requireMessageAuthenticator` and `security.limitProxyState` (`auto`, `yes` or `no`; default `auto`) set the matching BlastRADIUS settings in `radiusd.conf`."
+        - kind: added
+          description: "`logging.suppress_secrets` (default `true`, as upstream since 3.2.9) controls whether secrets are hidden in debug output."
+        - kind: security
+          description: "Default image updated to FreeRADIUS 3.2.11 (from 3.2.8). Upstream 3.2.11 ships many security fixes and deprecates all earlier 3.2.x releases."
+        - kind: changed
+          description: "Upstream behaviour changes since 3.2.8: PEAP SoH support is removed, the default EAP TLS `buffer_size` drops from 64k to 4k, and `Chargeable-User-Identity` is no longer hex encoded."
+        - kind: changed
+          description: "Bundled Redis (`redis.enabled: true`) now defaults to `ghcr.io/firmansyahn/containers/redis:8.10.2` (from `public.ecr.aws/bitnami/redis:8.6.2`)."
+      artifacthub.io/images: |
+        - name: freeradius
+          image: docker.io/freeradius/freeradius-server:3.2.11
+      category: AccessManagement
+    apiVersion: v2
+    appVersion: 3.2.11
+    created: "2026-12-13T08:37:55.706834069Z"
+    dependencies:
+    - alias: startechnica-common
+      name: st-common
+      repository: oci://ghcr.io/startechnica/charts
+      version: 0.1.21
+    - condition: mariadb.enabled
+      name: mariadb
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 20.5.9
+    - condition: postgresql.enabled
+      name: postgresql
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 16.7.27
+    - condition: redis.enabled
+      name: redis
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 25.5.3
+    description: FreeRADIUS is a modular, high performance free RADIUS suite developed
+      and distributed under the GNU General Public License, version 2, and is free
+      for download and use.
+    digest: 63b461a6bb6eb1381bb6933c29660a3eedbd41476851bb277dfcfa07fb410b9c
+    home: https://github.com/startechnica/apps/tree/main/charts/freeradius
+    icon: https://freeradius.org/img/wordmark.svg
+    keywords:
+    - freeradius
+    - radius
+    - radsec
+    - mysql
+    - postgresql
+    - ldap
+    kubeVersion: '>=1.24.0-0'
+    maintainers:
+    - email: firmansyah@nainggolan.id
+      name: firmansyahn
+      url: https://firmansyah.nainggolan.id
+    name: freeradius
+    sources:
+    - https://freeradius.org/
+    - https://github.com/FreeRADIUS/freeradius-server
+    - https://github.com/startechnica/apps.git
+    type: application
+    urls:
+    - https://github.com/startechnica/apps/releases/download/freeradius-1.3.0/freeradius-1.3.0.tgz
+    version: 1.3.0
+  - annotations:
+      artifacthub.io/changes: |
+        - kind: added
           description: "**Generic OIDC authentication module** — `modules.oidc.*` replaces the dedicated Keycloak module (now removed). Configure any number of provider-agnostic backends (Keycloak, Authentik, Azure AD, Auth0, Okta, …) under `modules.oidc.instances.<name>` with `tokenUrl` (required), optional `introspectUrl`, OAuth2 client credentials, TLS material, and claim-path config. NAS-to-backend binding via `clients.<x>.oidc: <name>` renders an `if (Packet-Src-IP-Address == …)` dispatch chain into `sites/default` + `sites/inner-tunnel`."
         - kind: added
           description: "Per-instance OIDC features: `roleMappings` / `groupMappings` (unlang reply mapping keyed off `rolesClaim` / `groupsClaim`), `attributeMappings` (generic JWT-claim → reply engine — reply attrs added to cache `update {}` so hits preserve them), `require` (truthy-claim guard list, e.g. `[email_verified]`), `introspect` (RFC 7662 vs local JWT-payload decode — catches revocation), `refreshTokenCache` (cache-aside with refresh-token freshness check on cache hit, rendered as a second `oidc_<name>_validate` rlm_python3 instance the policy calls)."
@@ -3616,4 +3699,4 @@ entries:
     urls:
     - https://github.com/startechnica/apps/releases/download/unifi-0.1.0/unifi-0.1.0.tgz
     version: 0.1.0
-generated: "2026-10-23T02:59:53.092671404Z"
+generated: "2026-12-13T08:37:55.706994311Z"
