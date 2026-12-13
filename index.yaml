@@ -552,6 +552,67 @@ entries:
   - annotations:
       artifacthub.io/changes: |
         - kind: added
+          description: "`tls.certificate.*` sets the RADSEC server certificate: `dnsNames` (the first is the common name), `duration`, `renewBefore`, `usages` and `privateKey` (ECDSA P-256 by default, RSA for NASes that need it). Names no longer have to go in `gateway.hostnames`."
+        - kind: added
+          description: "`sites.radsec.loopback.enabled` (default `true`) switches off the RADSEC self-proxy: `client 127.0.0.1`, `home_server radsec`, `home_server_pool radsec`, `realm radsec` and the `clients-radsec-secret` credential."
+        - kind: security
+          description: "The RADSEC listener and loopback no longer set `ca_path = ${cadir}`, so only the CA in the RADSEC Secret signs trusted NAS client certificates. `sites.radsec.tls.ca_path` sets a directory when you need one."
+        - kind: fixed
+          description: "`createDefaultInstance.homeServer` / `homeServerPool` on a StatefulSet now mount the files `radiusd.conf` includes; without RADSEC or `homeServers` they were included but not mounted."
+      artifacthub.io/images: |
+        - name: freeradius
+          image: docker.io/freeradius/freeradius-server:3.2.11
+      category: AccessManagement
+    apiVersion: v2
+    appVersion: 3.2.11
+    created: "2026-12-13T09:26:58.926167025Z"
+    dependencies:
+    - alias: startechnica-common
+      name: st-common
+      repository: oci://ghcr.io/startechnica/charts
+      version: 0.1.21
+    - condition: mariadb.enabled
+      name: mariadb
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 20.5.9
+    - condition: postgresql.enabled
+      name: postgresql
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 16.7.27
+    - condition: redis.enabled
+      name: redis
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 25.5.3
+    description: FreeRADIUS is a modular, high performance free RADIUS suite developed
+      and distributed under the GNU General Public License, version 2, and is free
+      for download and use.
+    digest: d6bf3666cab987d8e6cb4ea3f6a1175ae389d4d521f68e1a7ee00f21e830da67
+    home: https://github.com/startechnica/apps/tree/main/charts/freeradius
+    icon: https://freeradius.org/img/wordmark.svg
+    keywords:
+    - freeradius
+    - radius
+    - radsec
+    - mysql
+    - postgresql
+    - ldap
+    kubeVersion: '>=1.24.0-0'
+    maintainers:
+    - email: firmansyah@nainggolan.id
+      name: firmansyahn
+      url: https://firmansyah.nainggolan.id
+    name: freeradius
+    sources:
+    - https://freeradius.org/
+    - https://github.com/FreeRADIUS/freeradius-server
+    - https://github.com/startechnica/apps.git
+    type: application
+    urls:
+    - https://github.com/startechnica/apps/releases/download/freeradius-1.4.0/freeradius-1.4.0.tgz
+    version: 1.4.0
+  - annotations:
+      artifacthub.io/changes: |
+        - kind: added
           description: "`modules.eap.tlsConfig.certificate.*` sets the cert-manager EAP server certificate: `dnsNames`, `duration`, `renewBefore`, `usages` and `privateKey`."
         - kind: fixed
           description: "The chart no longer bootstraps its own CA when it issues no certificate (RADSEC and gateway off, EAP Secret supplied)."
@@ -3699,4 +3760,4 @@ entries:
     urls:
     - https://github.com/startechnica/apps/releases/download/unifi-0.1.0/unifi-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-13T08:37:55.706994311Z"
+generated: "2026-12-13T09:26:58.926394444Z"
