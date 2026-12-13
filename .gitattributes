@@ -1,4 +1,13 @@
-* text=auto eol=lf
-*.js text eol=lf
-*.yaml text eol=lf -whitespace
-*.css text eol=lf
+# Line endings: LF, applied path by path. A path is listed once its files are stored with LF.
+# Listing one that still has CRLF files makes git report them as modified in every checkout,
+# so the CI lint step treats those charts as changed. To convert a chart, add it here and run
+# `git add --renormalize charts/<chart>` in its own commit, with that chart's next release.
+/.gitattributes text eol=lf
+/.gitignore text eol=lf
+/.claude/** text eol=lf
+/LICENSE text eol=lf
+/README.md text eol=lf
+/SECURITY.md text eol=lf
+/charts/freeradius/** text=auto eol=lf
+
+*.yaml -whitespace
