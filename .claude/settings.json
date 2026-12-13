@@ -1,0 +1,22 @@
+{
+  "permissions": {
+    "allow": [
+      "Artifact",
+      "Monitor",
+      "Read",
+      "WebSearch"
+    ],
+    "deny": [
+      "Bash(git push --force*)",
+      "Bash(git push -f *)",
+      "Bash(git reset --hard*)",
+      "Bash(git clean *)",
+      "Bash(helm install *)",
+      "Bash(helm upgrade *)",
+      "Bash(helm uninstall *)",
+      "Bash(helm push *)",
+      "Edit(**/Chart.lock)",
+      "Write(**/Chart.lock)"
+    ]
+  }
+}
